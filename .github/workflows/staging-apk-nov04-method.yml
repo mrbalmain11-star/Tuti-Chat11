@@ -232,6 +232,16 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 34 "$APK"
           "$ZIPALIGN" -c -v 4 "$APK"
           "$AAPT" dump badging "$APK" | head -n 20
+      - name: Upload isolated Android test build
+        if: ${{ inputs.artifact_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: totichat-games-android-test
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
       # GitHub hosted Linux runners can lack /dev/kvm; opt into software TCG when necessary.
       - name: Install and launch the exact APK on Android 14 emulator
         env:
@@ -252,18 +262,7 @@ jobs:
             bash scripts/install-staging-apk-on-emulator.sh android/app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.numyar.totichat.staging
             adb logcat -c
-            package=com.numyar.totichat.staging
-            activity=""
-            for attempt in $(seq 1 24); do
-              activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -n 1)
-              if echo "$activity" | grep -q "^$package/"; then
-                if adb shell am start -W -n "$activity" | tee /tmp/toti-launch.txt && grep -q 'Status: ok' /tmp/toti-launch.txt; then
-                  break
-                fi
-              fi
-              sleep 5
-            done
-            grep -q 'Status: ok' /tmp/toti-launch.txt
+            bash -c 'for attempt in $(seq 1 24); do activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.numyar.totichat.staging | tr -d "\r" | tail -n 1); if [[ "$activity" == com.numyar.totichat.staging/* ]]; then adb shell am start -W -n "$activity" | tee /tmp/toti-launch.txt; if grep -q "Status: ok" /tmp/toti-launch.txt; then exit 0; fi; fi; sleep 5; done; exit 1'
             sleep 8
             echo "=== APP PROCESS ==="
             adb shell pidof com.numyar.totichat.staging || true
@@ -273,16 +272,6 @@ jobs:
             adb logcat -d -t 2500 | grep -E -A 45 -B 12 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|Process: com.numyar.totichat.staging|com.numyar.totichat.staging' | tail -n 240 || true
             echo "=== CHECK APP PROCESS AFTER LAUNCH ==="
             adb shell pidof com.numyar.totichat.staging
-      - name: Upload isolated Android test build
-        if: ${{ inputs.artifact_only }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: totichat-games-android-test
-          path: |
-            android/app/build/outputs/apk/debug/app-debug.apk
-            android/app/build/outputs/apk/debug/app-debug.apk.sha256
-          if-no-files-found: error
-          retention-days: 7
       - name: Publish directly downloadable staging APK
         if: ${{ !inputs.artifact_only && github.ref == 'refs/heads/integration/legacy-backend-staging' }}
         env:
