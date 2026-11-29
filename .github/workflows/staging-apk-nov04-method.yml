@@ -252,7 +252,18 @@ jobs:
             bash scripts/install-staging-apk-on-emulator.sh android/app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.numyar.totichat.staging
             adb logcat -c
-            adb shell am start -W -n com.numyar.totichat.staging/.MainActivity
+            package=com.numyar.totichat.staging
+            activity=""
+            for attempt in $(seq 1 24); do
+              activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -n 1)
+              if echo "$activity" | grep -q "^$package/"; then
+                if adb shell am start -W -n "$activity" | tee /tmp/toti-launch.txt && grep -q 'Status: ok' /tmp/toti-launch.txt; then
+                  break
+                fi
+              fi
+              sleep 5
+            done
+            grep -q 'Status: ok' /tmp/toti-launch.txt
             sleep 8
             echo "=== APP PROCESS ==="
             adb shell pidof com.numyar.totichat.staging || true
