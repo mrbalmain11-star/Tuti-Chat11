@@ -12,15 +12,17 @@ import { Domino } from './Domino';
 import { SharedRoundPanel } from './SharedRoundPanel';
 
 const Toti777 = lazy(() => import('./toti777/components/royal-arcade'));
-const toti777Code = 'toti-777';
+const toti777Code = 'slot';
 
 export function GameCenter({
   accountId,
   onClose,
+  onRecharge,
   toti777BackRef,
 }: {
   accountId: string;
   onClose: () => void;
+  onRecharge: () => void;
   toti777BackRef?: Ref<() => boolean>;
 }) {
   const [snapshot, setSnapshot] = useState<SharedSnapshot>();
@@ -36,11 +38,10 @@ export function GameCenter({
     return true;
   });
   const catalog = [
-    { code: toti777Code, name: 'توتي 777', english: 'Toti 777', icon: '/assets/games/toti777/emblem.webp' },
     ...recoveredGames.map(([code, name, english]) => ({ code, name, english, icon: gameAsset + 'stage6/' + code + '.webp' })),
     ...[...games, ...additionalGameCards].filter(([code]) => !recoveredGames.some(([recovered]) => recovered === code))
       .map(([code, name, icon]) => ({ code, name, english: code, icon })),
-  ].filter(({ code, name, english }) => [name, english, getEmbeddedGame(code)?.name ?? '']
+  ].filter(({ code, name, english }) => [name, english, getEmbeddedGame(code)?.name ?? '', ...(code === 'slot' ? ['توتي 777', 'Toti 777'] : [])]
     .some(label => label.toLowerCase().includes(query.trim().toLowerCase())));
   const practiceGames = ['uno', 'fishing', 'knife', 'okey', 'carrom', 'liars-bar'];
   const standalone = isToti777 || selected === 'domino' || (selected !== undefined && practiceGames.includes(selected));
@@ -103,7 +104,7 @@ export function GameCenter({
         <p role="status">جارٍ تحميل توتي 777…</p>
         <button type="button" onClick={() => setSelected(undefined)}>العودة إلى الألعاب</button>
       </section>}>
-        <Toti777 onClose={() => setSelected(undefined)} backRef={backInToti777} />
+        <Toti777 onClose={() => setSelected(undefined)} backRef={backInToti777} onRecharge={onRecharge} />
       </Suspense>,
       document.body,
     );
@@ -151,10 +152,9 @@ export function GameCenter({
           return <button key={code} type="button" disabled={!enabled}
             className="grid min-w-0 justify-items-center rounded-xl border border-white/10 bg-white/5 p-1.5 text-xs disabled:opacity-65"
             onClick={() => setSelected(code)}>
-            <img src={icon.startsWith('/') ? icon : gameAsset + (gameModule?.icon ?? icon) + '.png'} alt="" loading="lazy" className={`aspect-square w-full rounded-lg ${code === toti777Code ? "object-contain" : "object-cover"}`} />
+            <img src={icon.startsWith('/') ? icon : gameAsset + (gameModule?.icon ?? icon) + '.png'} alt="" loading="lazy" className={`aspect-square w-full rounded-lg object-cover`} />
             <strong className="mt-1">{gameModule?.name ?? name}</strong>
             {practiceGames.includes(code) && <span>تدريب محلي</span>}
-            {code === toti777Code && <span>تجريبي</span>}
             {!enabled && <span>غير متاحة</span>}
           </button>;
         })}

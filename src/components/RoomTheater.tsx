@@ -23,6 +23,11 @@ function youtubeVideoId(link: string): string | null {
 type YouTubePlayer = {
   destroy(): void;
   getVideoUrl(): string;
+  getCurrentTime(): number;
+  getPlayerState(): number;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  playVideo(): void;
+  pauseVideo(): void;
   unMute(): void;
   getVolume(): number;
   setVolume(volume: number): void;
@@ -79,11 +84,25 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
   return apiRequest;
 }
 
+type Playback = {
+  video_id: string;
+  position_seconds: number;
+  playing: boolean;
+  changed_at: string;
+};
+const playbackColumns = 'video_id, position_seconds, playing, changed_at';
+
+function playbackPosition(state: Playback) {
+  return state.position_seconds + (state.playing
+    ? Math.max(0, (Date.now() - Date.parse(state.changed_at)) / 1000) : 0);
+}
+
 export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: boolean }) {
   const [videoId, setVideoId] = useState<string | null>(null);
   const [embedId, setEmbedId] = useState<string | null>(null);
   const [videoError, setVideoError] = useState('');
   const ownerRef = useRef(isOwner);
+  const sharedPlayback = useRef<Playback | null>(null);
   const confirmedId = useRef<string | null>(null);
   const writeInFlight = useRef(false);
   const [editing, setEditing] = useState(false);
@@ -105,16 +124,18 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
     if (!alreadyPlaying) setEmbedId(id);
   }
 
-  async function publishVideo(id: string, alreadyPlaying: boolean) {
+  async function publishVideo(id: string, keepPlayer: boolean, playing = false, position = 0) {
     if (!ownerRef.current || !stagingBackend || writeInFlight.current) return false;
     writeInFlight.current = true;
     revision.current += 1;
     try {
-      const { error } = await stagingBackend.from('room_theater_videos')
-        .upsert({ room_id: roomId, video_id: id }, { onConflict: 'room_id' });
+      const { data, error } = await stagingBackend.from('room_theater_videos')
+        .upsert({ room_id: roomId, video_id: id, playing, position_seconds: position }, { onConflict: 'room_id' })
+        .select(playbackColumns).single();
       if (error) throw error;
-      acceptVideo(id, alreadyPlaying);
-      if (!alreadyPlaying) setEmbedId(id);
+      sharedPlayback.current = data;
+      acceptVideo(id, keepPlayer);
+      if (!keepPlayer) setEmbedId(id);
       return true;
     } catch {
       return false;
@@ -122,6 +143,30 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
       revision.current += 1;
       writeInFlight.current = false;
     }
+  }
+
+  function applyPlayback(target: YouTubePlayer) {
+    const state = sharedPlayback.current;
+    if (!state || target.getPlayerState() === -1 && ownerRef.current && !state.playing) return;
+    const position = playbackPosition(state);
+    if (Math.abs(target.getCurrentTime() - position) > 3) target.seekTo(position, true);
+    if (state.playing && target.getPlayerState() !== 1) target.playVideo();
+    if (!state.playing && target.getPlayerState() === 1) target.pauseVideo();
+  }
+
+  function reportPlayback(target: YouTubePlayer, state: number) {
+    if (!ownerRef.current || writeInFlight.current || ![0, 1, 2].includes(state)) return;
+    const id = youtubeVideoId(target.getVideoUrl());
+    if (!id || (id !== confirmedId.current && state !== 1)) return;
+    const position = target.getCurrentTime();
+    if (!Number.isFinite(position) || position < 0 || position > 31536000) return;
+    const playing = state === 1;
+    const confirmed = sharedPlayback.current;
+    if (confirmed?.video_id === id && confirmed.playing === playing &&
+        Math.abs(position - playbackPosition(confirmed)) < 3) return;
+    void publishVideo(id, true, playing, position).then(saved => {
+      if (!saved) setVideoError('تعذّر مزامنة الفيديو مع الغرفة.');
+    });
   }
 
   useEffect(() => {
@@ -147,15 +192,10 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
             if (!active) return;
             player.current = target;
             setSoundReadyFor(embedId);
+            applyPlayback(target);
           },
           onStateChange: ({ target, data }) => {
-            // YouTube exposes the loaded video only after playback starts.
-            if (!active || !ownerRef.current || data !== 1 || writeInFlight.current) return;
-            const next = youtubeVideoId(target.getVideoUrl());
-            if (!next || next === confirmedId.current) return;
-            void publishVideo(next, true).then(saved => {
-              if (active && !saved) setVideoError('تعذّر مزامنة الفيديو مع الغرفة.');
-            });
+            if (active) reportPlayback(target, data);
           },
           onError: ({ data }) => {
             if (active && [2, 5, 100, 101, 150].includes(data))
@@ -165,8 +205,12 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
       });
     }).catch(error => console.warn('Theater sound controls unavailable:', error));
 
+    const syncPosition = window.setInterval(() => {
+      if (player.current && !document.hidden) reportPlayback(player.current, player.current.getPlayerState());
+    }, 2500);
     return () => {
       active = false;
+      window.clearInterval(syncPosition);
       player.current = null;
       setSoundReadyFor(null);
       instance?.destroy();
@@ -190,9 +234,16 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
     async function refresh() {
       const requestedRevision = revision.current;
       const { data, error } = await backend!.from('room_theater_videos')
-        .select('video_id').eq('room_id', roomId).maybeSingle();
+        .select(playbackColumns).eq('room_id', roomId).maybeSingle();
       if (!active) return;
-      if (!error && !writeInFlight.current && requestedRevision === revision.current) acceptVideo(data?.video_id ?? null);
+      if (!error && !writeInFlight.current && requestedRevision === revision.current) {
+        sharedPlayback.current = data;
+        const id = data?.video_id ?? null;
+        const changed = id !== confirmedId.current;
+        acceptVideo(id);
+        if (!changed && player.current && !ownerRef.current &&
+            youtubeVideoId(player.current.getVideoUrl()) === id) applyPlayback(player.current);
+      }
       timer = window.setTimeout(refresh, 4000);
     }
     void refresh();

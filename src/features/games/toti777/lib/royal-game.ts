@@ -9,7 +9,7 @@ export const PAIR_MULTIPLIER = 2
 export function matchingSymbol([a, b, c]: Payline): SymbolId | undefined {
   return a === b ? a : b === c ? b : undefined
 }
-export type Round = { id: string; date: number; amount: number; line: Payline; result: 'grand' | 'win' | 'pair' | 'miss'; reward: number }
+export type Round = { id: string; userId?: string; date: number; amount: number; line: Payline; result: 'grand' | 'win' | 'pair' | 'miss'; reward: number }
 export type Wallet = { balance: number; history: Round[] }
 export const freshWallet = (): Wallet => ({ balance: INITIAL_BALANCE, history: [] })
 export const resetBalance = (wallet: Wallet): Wallet => ({ ...wallet, balance: INITIAL_BALANCE })

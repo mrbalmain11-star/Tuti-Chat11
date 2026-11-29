@@ -11,16 +11,8 @@ import {
   Coins,
   Layers3,
 } from "lucide-react";
-import {
-  drawLine,
-  freshWallet,
-  resetBalance,
-  settle,
-  STAKES,
-  type Wallet,
-  type Round,
-} from "../lib/royal-game";
-import { KEY, loadWallet, transact } from "../lib/royal-storage";
+import { STAKES, type Round } from "../lib/royal-game";
+import { readGame, playRound, type GameState } from "../lib/server";
 import { enableSound, playSound, startRoll, endRoll, disposeSound } from "../lib/royal-sound";
 import { Machine, fmt, type Panel } from "./royal-machine";
 import { Rules, Podium, GameDialog } from "./royal-panels";
@@ -30,11 +22,13 @@ import "../toti777.css";
 export default function RoyalArcade({
   onClose,
   backRef,
+  onRecharge,
 }: {
   onClose: () => void;
+  onRecharge: () => void;
   backRef?: Ref<() => void>;
 }) {
-  const [wallet, W] = useState(freshWallet),
+  const [wallet, W] = useState<GameState>({ balance: null, history: [], enabled: false }),
     [index, I] = useState(0),
     [panel, P] = useState<Panel>("game"),
     [round, R] = useState<Round>(),
@@ -46,6 +40,7 @@ export default function RoyalArcade({
     [ready, H] = useState(false);
   const busy = useRef(false),
     remaining = useRef(0),
+    pending = useRef<{ id: string; amount: number } | null>(null),
     screen = useRef<Panel>("game"),
     muted = useRef(false),
     finish = useRef<(() => void | Promise<void>) | null>(null),
@@ -98,45 +93,49 @@ export default function RoyalArcade({
   }
   useEffect(() => {
     mounted.current = true;
-    function read() {
+    let active = true;
+    async function read() {
+      if (busy.current) return;
       try {
-        const w = loadWallet();
-        W(w);
-        if (!busy.current) R(w.history[0]);
+        const state = await readGame();
+        if (!active || busy.current) return;
+        W(state);
+        R(state.history[0]);
+        H(true);
       } catch {
-        N("تعذّر تحميل الرصيد المحفوظ. تحقق من إعدادات التخزين.");
+        if (active && !busy.current) {
+          H(false);
+          N("تعذّر الاتصال بخادم اللعبة");
+        }
       }
     }
-    read();
+    void read();
     try {
       muted.current = localStorage.getItem("toti777.mute") === "1";
       S(!muted.current);
       const i = Number(localStorage.getItem("toti777.stake"));
       if (Number.isInteger(i) && i >= 0 && i < STAKES.length) I(i);
     } catch {}
-    H(true);
     const hidden = () => {
         if (document.hidden) stop();
-      },
-      sync = (e: StorageEvent) => {
-        if (e.key === KEY && !busy.current) read();
       },
       key = (e: KeyboardEvent) => {
         if (e.key === "Escape" && ["rules", "podium"].includes(screen.current))
           view("game");
       };
     document.addEventListener("visibilitychange", hidden);
-    window.addEventListener("storage", sync);
+    window.addEventListener("online", read);
     window.addEventListener("pagehide", stop);
     window.addEventListener("keydown", key);
     return () => {
+      active = false;
       mounted.current = false;
       disposeSound();
       finish.current = null;
       clearTimeout(next.current);
       clearTimeout(reelFallback.current);
       document.removeEventListener("visibilitychange", hidden);
-      window.removeEventListener("storage", sync);
+      window.removeEventListener("online", read);
       window.removeEventListener("pagehide", stop);
       window.removeEventListener("keydown", key);
     };
@@ -151,79 +150,62 @@ export default function RoyalArcade({
     const timer = window.setTimeout(() => setCelebration(undefined), CELEBRATION_MS);
     return () => window.clearTimeout(timer);
   }, [celebration]);
-  function spin(availableBalance = wallet.balance) {
-    if (busy.current || !ready || screen.current !== "game" || document.hidden)
+  async function spin(availableBalance = wallet.balance) {
+    if (busy.current || !ready || !wallet.enabled || availableBalance === null ||
+        screen.current !== "game" || document.hidden) {
+      stop();
       return;
-    if (stake > availableBalance) {
+    }
+    if (!pending.current && stake > availableBalance) {
       stop();
       notify("رصيد غير كافٍ للمشاركة المحددة");
       return;
     }
     busy.current = true;
     setCelebration(undefined);
-    startRoll(!muted.current);
-    stopped.current.clear();
-    N("");
-    const id = crypto.randomUUID(), line = drawLine(), amount = stake;
-    R({ id, date: Date.now(), amount, line, reward: 0, result: "miss" });
-    B(true);
-    finish.current = async () => {
-      try {
-        const w = await transact((current) => settle(current, id, amount, line));
-        if (!mounted.current) return;
-        const r = w.history.find(entry => entry.id === id);
-        if (!r) throw new Error("Round was not saved");
-        R(r);
-        W(w);
+    N("جارٍ تأكيد الجولة…");
+    const request = pending.current ?? { id: crypto.randomUUID(), amount: stake };
+    pending.current = request;
+    try {
+      const { round: result, state } = await playRound(request.id, request.amount);
+      window.dispatchEvent(new Event("totichat:wallet-changed"));
+      if (!mounted.current) return;
+      pending.current = null;
+      R(result);
+      B(true);
+      N("");
+      startRoll(!muted.current);
+      stopped.current.clear();
+      finish.current = () => {
+        W(state);
         B(false);
         busy.current = false;
         const left = Math.max(0, remaining.current - 1);
         remaining.current = left;
         A(left);
         if (screen.current === "game") {
-          if (r.reward) {
+          if (result.reward) {
             playSound("reward");
-            setCelebration(r);
-          } else notify(`بدون تطابق · المشاركة ${fmt(amount)} · المكافأة 0`);
+            setCelebration(result);
+          } else notify("بدون تطابق");
         }
-        if (left && w.balance >= amount && !document.hidden) {
+        if (left && state.balance !== null && state.balance >= request.amount && !document.hidden) {
           next.current = window.setTimeout(() => {
-            if (!remaining.current) return;
-            view("game");
-            spin(w.balance);
-          }, r.reward ? CELEBRATION_MS : 850);
-        } else {
-          stop();
-          if (left && w.balance < amount)
-            notify("رصيد غير كافٍ لمتابعة اللعب التلقائي");
-        }
-      } catch {
-        if (!mounted.current) return;
-        endRoll();
-        busy.current = false;
-        B(false);
-        stop();
-        notify("تعذّر حفظ الجولة أو أن الرصيد لم يعد كافياً للمشاركة.");
-      }
-    };
-    // Finish even if WebView cancels an animation or omits its event.
-    reelFallback.current = window.setTimeout(() => {
-      for (let i = 0; i < 3; i++) land(i);
-    }, 2200);
-  }
-  async function refill() {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      const updated = await transact(resetBalance);
+            if (remaining.current) void spin(state.balance);
+          }, result.reward ? CELEBRATION_MS : 850);
+        } else stop();
+      };
+      reelFallback.current = window.setTimeout(() => {
+        for (let i = 0; i < 3; i++) land(i);
+      }, 2200);
+    } catch (error) {
       if (!mounted.current) return;
-      W(updated);
-      back();
-      notify("تمت التعبئة · رصيدك 100,000 عملة تجريبية");
-    } catch {
-      if (mounted.current) notify("تعذّر حفظ الرصيد");
-    } finally {
       busy.current = false;
+      stop();
+      if (error instanceof Error && error.message.startsWith("SLOT_")) {
+        pending.current = null;
+        notify(error.message === "SLOT_POOL_CAPACITY" ? "محفظة الألعاب لا تغطي مبلغ المشاركة" : "المشاركة غير متاحة حالياً");
+      } else notify("تعذّر تأكيد الجولة. اضغط تدوير لإعادة التحقق.");
     }
   }
   function toggle() {
@@ -248,9 +230,6 @@ export default function RoyalArcade({
           </span>
           Toti<span>Chat</span>
           <i /> <small>ARCADE</small>
-        </div>
-        <div className="mode">
-          <i /> وضع تجريبي
         </div>
       </header>
       <div className="showroom">
@@ -317,7 +296,7 @@ export default function RoyalArcade({
               {panel === "rules" ? (
                 <Rules back={back} />
               ) : panel === "podium" ? (
-                <Podium w={wallet} back={back} />
+                <Podium leaders={wallet.leaders ?? []} back={back} />
               ) : null}
               <div style={{ visibility: basic ? 'hidden' : 'visible' }} inert={basic}>
                 <Machine
@@ -329,11 +308,13 @@ export default function RoyalArcade({
                   line={round?.line ?? ["seven", "seven", "seven"]}
                   id={round?.id ?? ""}
                   rolling={rolling}
-                  locked={rolling || !!auto || !ready}
+                  locked={rolling || !!auto}
+                  canSpin={ready && wallet.enabled && wallet.balance !== null}
                   sound={sound}
                   auto={auto}
-                  notice={notice}
+                  notice={notice || (ready && !wallet.enabled ? "المشاركة بالعملات مقفولة حالياً" : "")}
                   open={open}
+                  onRecharge={onRecharge}
                   spin={() => void spin()}
                   stop={() => {
                     stop();
@@ -369,18 +350,11 @@ export default function RoyalArcade({
           </div>
         </section>
       </div>
-      <footer>
-        <span>
-          <ShieldCheck /> For entertainment only
-        </span>
-        <Diamond aria-hidden="true" size={10} />
-        <span>كوينز تجريبية مجانية بلا قيمة مالية</span>
-      </footer>
       {modal && (
         <GameDialog
           key={panel}
           panel={panel}
-          w={wallet}
+          history={wallet.history}
           amount={stake}
           back={back}
           auto={(n) => {
@@ -390,7 +364,6 @@ export default function RoyalArcade({
             A(n);
             spin();
           }}
-          reset={() => void refill()}
         />
       )}
       </main>

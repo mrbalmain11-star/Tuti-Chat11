@@ -20,6 +20,7 @@ import { AdminFinance } from '../features/finance/AdminFinance';
 import { SupplyReview } from '../features/rechargeAgent/SupplyReview';
 import { AdminAccountResetPanel } from './AdminAccountResetPanel';
 import { AdminTotiFood } from '../features/games/toti-food/AdminTotiFood';
+import { AdminToti777 } from '../features/games/toti777/components/AdminToti777';
 import { AdminDomino } from '../features/games/AdminDomino';
 import { AdminEmbeddedGamesPanel } from './AdminEmbeddedGamesPanel';
 import { AdminGamesTreasuryPanel } from './AdminGamesTreasuryPanel';
@@ -245,7 +246,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'financeReports' && <AdminReportsPanel />}
                 {adminPage === 'agencySupplyRequests' && <SupplyReview />}
                 {adminPage === 'accountReset' && <AdminAccountResetPanel />}
-                {adminPage === 'gamesTreasury' && <><AdminEmbeddedGamesPanel /><AdminGamesTreasuryPanel /><AdminTotiFood /><AdminDomino /></>}
+                {adminPage === 'gamesTreasury' && <><AdminEmbeddedGamesPanel /><AdminGamesTreasuryPanel /><AdminTotiFood /><AdminToti777 /><AdminDomino /></>}
                 {adminPage === 'appBans' && <AdminAppBansPanel />}
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}

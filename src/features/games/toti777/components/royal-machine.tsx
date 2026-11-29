@@ -122,10 +122,11 @@ export type Panel =
   | "podium"
   | "rewards"
   | "history"
-  | "auto"
-  | "refill";
+  | "auto";
 type Props = {
-  balance: number;
+  balance: number | null;
+  canSpin: boolean;
+  onRecharge: () => void;
   amount: number;
   line: Payline;
   id: string;
@@ -157,13 +158,13 @@ export function Machine(p: Props) {
         aria-label="رصيد العملات"
         style={pos(178, 15, 159, 66)}
       >
-        {fmt(p.balance)}
+        {p.balance === null ? "—" : fmt(p.balance)}
       </output>
       <Hot
         box={[332, 8, 72, 78]}
-        label="تعبئة الرصيد مجاناً"
+        label="شحن الرصيد"
         disabled={p.rolling}
-        action={() => p.open("refill")}
+        action={p.onRecharge}
       />
       <Hot
         box={[820, 3, 96, 95]}
@@ -199,14 +200,14 @@ export function Machine(p: Props) {
       <Hot
         box={[337, 1167, 350, 321]}
         label="تدوير"
-        disabled={p.locked}
+        disabled={p.locked || !p.canSpin}
         action={p.spin}
       />
       <Hot
         box={[49, 1255, 144, 139]}
         label={p.auto ? "إلغاء اللعب التلقائي" : "اللعب التلقائي"}
         action={p.auto ? p.stop : () => p.open("auto")}
-        disabled={!p.auto && p.rolling}
+        disabled={!p.auto && (p.rolling || !p.canSpin)}
       >
         {p.auto > 0 && <b className="remaining">إيقاف · {p.auto}</b>}
       </Hot>
