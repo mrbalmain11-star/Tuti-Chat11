@@ -142,6 +142,12 @@ jobs:
           PY
       - name: Sync Capacitor assets
         run: npx cap sync android
+      - name: Set version code for isolated builds
+        if: ${{ inputs.artifact_only }}
+        run: |
+          test -f android/app/build.gradle
+          sed -i -E "s/(versionCode )[0-9]+/\1$((100000 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
+          grep -F "versionCode $((100000 + GITHUB_RUN_NUMBER))" android/app/build.gradle
       - name: Install approved TotiChat icon in regenerated Android project
         run: |
           set -euo pipefail
