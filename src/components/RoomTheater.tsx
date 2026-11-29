@@ -22,6 +22,7 @@ function youtubeVideoId(link: string): string | null {
 
 type YouTubePlayer = {
   destroy(): void;
+  getVideoUrl(): string;
   unMute(): void;
   getVolume(): number;
   setVolume(volume: number): void;
@@ -30,7 +31,11 @@ type YouTubePlayer = {
 type YouTubeApi = {
   Player: new (
     iframe: HTMLIFrameElement,
-    options: { events: { onReady: (event: { target: YouTubePlayer }) => void } },
+    options: { events: {
+      onReady: (event: { target: YouTubePlayer }) => void;
+      onStateChange: (event: { target: YouTubePlayer; data: number }) => void;
+      onError: (event: { data: number }) => void;
+    } },
   ) => YouTubePlayer;
 };
 
@@ -76,6 +81,11 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
 
 export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: boolean }) {
   const [videoId, setVideoId] = useState<string | null>(null);
+  const [embedId, setEmbedId] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState('');
+  const ownerRef = useRef(isOwner);
+  const confirmedId = useRef<string | null>(null);
+  const writeInFlight = useRef(false);
   const [editing, setEditing] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
@@ -85,16 +95,45 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
   const player = useRef<YouTubePlayer | null>(null);
   const [soundReadyFor, setSoundReadyFor] = useState<string | null>(null);
 
+  useEffect(() => { ownerRef.current = isOwner; }, [isOwner]);
+
+  function acceptVideo(id: string | null, alreadyPlaying = false) {
+    if (confirmedId.current === id) return;
+    confirmedId.current = id;
+    setVideoId(id);
+    setVideoError('');
+    if (!alreadyPlaying) setEmbedId(id);
+  }
+
+  async function publishVideo(id: string, alreadyPlaying: boolean) {
+    if (!ownerRef.current || !stagingBackend || writeInFlight.current) return false;
+    writeInFlight.current = true;
+    revision.current += 1;
+    try {
+      const { error } = await stagingBackend.from('room_theater_videos')
+        .upsert({ room_id: roomId, video_id: id }, { onConflict: 'room_id' });
+      if (error) throw error;
+      acceptVideo(id, alreadyPlaying);
+      if (!alreadyPlaying) setEmbedId(id);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      revision.current += 1;
+      writeInFlight.current = false;
+    }
+  }
+
   useEffect(() => {
     const host = playerHost.current;
-    if (!videoId || !host) return;
+    if (!embedId || !host) return;
     let active = true;
     let instance: YouTubePlayer | undefined;
     const iframe = document.createElement('iframe');
     iframe.className = 'absolute inset-0 h-full w-full';
     iframe.title = 'مشغّل يوتيوب في غرفة المسرح';
     const params = new URLSearchParams({ enablejsapi: '1', origin: window.location.origin, playsinline: '1' });
-    iframe.src = `https://www.youtube.com/embed/${videoId}?${params}`;
+    iframe.src = `https://www.youtube.com/embed/${embedId}?${params}`;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     iframe.allowFullscreen = true;
@@ -107,7 +146,20 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
           onReady: ({ target }) => {
             if (!active) return;
             player.current = target;
-            setSoundReadyFor(videoId);
+            setSoundReadyFor(embedId);
+          },
+          onStateChange: ({ target, data }) => {
+            // YouTube exposes the loaded video only after playback starts.
+            if (!active || !ownerRef.current || data !== 1 || writeInFlight.current) return;
+            const next = youtubeVideoId(target.getVideoUrl());
+            if (!next || next === confirmedId.current) return;
+            void publishVideo(next, true).then(saved => {
+              if (active && !saved) setVideoError('تعذّر مزامنة الفيديو مع الغرفة.');
+            });
+          },
+          onError: ({ data }) => {
+            if (active && [2, 5, 100, 101, 150].includes(data))
+              setVideoError('هذا الفيديو غير متاح للتشغيل داخل الغرفة');
           },
         },
       });
@@ -120,7 +172,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
       instance?.destroy();
       host.replaceChildren();
     };
-  }, [videoId]);
+  }, [embedId, roomId]);
 
   function enableSound() {
     const readyPlayer = player.current;
@@ -140,7 +192,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
       const { data, error } = await backend!.from('room_theater_videos')
         .select('video_id').eq('room_id', roomId).maybeSingle();
       if (!active) return;
-      if (!error && requestedRevision === revision.current) setVideoId(data?.video_id ?? null);
+      if (!error && !writeInFlight.current && requestedRevision === revision.current) acceptVideo(data?.video_id ?? null);
       timer = window.setTimeout(refresh, 4000);
     }
     void refresh();
@@ -160,25 +212,18 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
     }
     setSaving(true);
     setError('');
-    try {
-      const { error } = await stagingBackend.from('room_theater_videos')
-        .upsert({ room_id: roomId, video_id: id }, { onConflict: 'room_id' });
-      if (error) throw error;
-      revision.current += 1;
-      setVideoId(id);
+    if (await publishVideo(id, false)) {
       setEditing(false);
-    } catch {
-      setError('تعذّر حفظ الرابط. حاول مرة ثانية.');
-    } finally {
-      setSaving(false);
-    }
+      setVideoError('');
+    } else setError('تعذّر حفظ الرابط. حاول مرة ثانية.');
+    setSaving(false);
   }
 
   return (
     <section className="relative z-10 mx-auto w-full shrink-0 max-w-[540px] px-3 pt-1 text-center" dir="rtl">
       <h2 className="mb-1 flex items-center justify-center gap-2 font-bold text-amber-200">
         <Clapperboard size={18} aria-hidden="true" /> وضع المسرح
-        {videoId && soundReadyFor === videoId && (
+        {videoId && soundReadyFor === embedId && (
           <button type="button" onClick={enableSound}
             className="inline-flex items-center gap-1 rounded-full bg-emerald-950 px-2 py-1 text-xs text-white">
             <Volume2 size={14} aria-hidden="true" /> تفعيل الصوت
@@ -207,6 +252,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
           </form>
         )}
       </div>
+      {videoError && <p role="alert" className="text-xs text-rose-200">{videoError}</p>}
       <div className="flex h-9 items-center justify-center">
         {isOwner && (
           <button type="button" className="flex items-center gap-2 rounded-full border border-amber-300/70 bg-emerald-950 px-4 py-1.5 text-sm font-bold text-white"
