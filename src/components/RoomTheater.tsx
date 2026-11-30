@@ -24,6 +24,8 @@ type YouTubePlayer = {
   destroy(): void;
   getVideoUrl(): string;
   getCurrentTime(): number;
+  loadVideoById(options: { videoId: string; startSeconds: number }): void;
+  cueVideoById(options: { videoId: string; startSeconds: number }): void;
   getPlayerState(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   playVideo(): void;
@@ -101,6 +103,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
   const [videoId, setVideoId] = useState<string | null>(null);
   const [embedId, setEmbedId] = useState<string | null>(null);
   const [videoError, setVideoError] = useState('');
+  const restoringGuest = useRef<string | null>(null);
   const ownerRef = useRef(isOwner);
   const sharedPlayback = useRef<Playback | null>(null);
   const confirmedId = useRef<string | null>(null);
@@ -147,8 +150,19 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
 
   function applyPlayback(target: YouTubePlayer) {
     const state = sharedPlayback.current;
-    if (!state || target.getPlayerState() === -1 && ownerRef.current && !state.playing) return;
+    if (!state) return;
     const position = playbackPosition(state);
+    const id = youtubeVideoId(target.getVideoUrl());
+    if (id !== state.video_id) {
+      if (ownerRef.current || !id || restoringGuest.current === state.video_id) return;
+      restoringGuest.current = state.video_id;
+      const options = { videoId: state.video_id, startSeconds: position };
+      if (state.playing) target.loadVideoById(options);
+      else target.cueVideoById(options);
+      return;
+    }
+    restoringGuest.current = null;
+    if (target.getPlayerState() === -1 && ownerRef.current && !state.playing) return;
     if (Math.abs(target.getCurrentTime() - position) > 3) target.seekTo(position, true);
     if (state.playing && target.getPlayerState() !== 1) target.playVideo();
     if (!state.playing && target.getPlayerState() === 1) target.pauseVideo();
@@ -195,15 +209,21 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
             applyPlayback(target);
           },
           onStateChange: ({ target, data }) => {
-            if (active) reportPlayback(target, data);
+            if (!active) return;
+            if (ownerRef.current) reportPlayback(target, data);
+            else if (data === 1 && youtubeVideoId(target.getVideoUrl()) !== sharedPlayback.current?.video_id)
+              applyPlayback(target);
           },
           onError: ({ data }) => {
-            if (active && [2, 5, 100, 101, 150].includes(data))
+            if (active && [2, 5, 100, 101, 150, 153].includes(data)) {
               setVideoError('هذا الفيديو غير متاح للتشغيل داخل الغرفة');
+            }
           },
         },
       });
-    }).catch(error => console.warn('Theater sound controls unavailable:', error));
+    }).catch(() => {
+      if (active) setVideoError('تعذّر الاتصال بمشغّل YouTube');
+    });
 
     const syncPosition = window.setInterval(() => {
       if (player.current && !document.hidden) reportPlayback(player.current, player.current.getPlayerState());
@@ -212,6 +232,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
       active = false;
       window.clearInterval(syncPosition);
       player.current = null;
+      restoringGuest.current = null;
       setSoundReadyFor(null);
       instance?.destroy();
       host.replaceChildren();
@@ -241,8 +262,7 @@ export function RoomTheater({ roomId, isOwner }: { roomId: string; isOwner: bool
         const id = data?.video_id ?? null;
         const changed = id !== confirmedId.current;
         acceptVideo(id);
-        if (!changed && player.current && !ownerRef.current &&
-            youtubeVideoId(player.current.getVideoUrl()) === id) applyPlayback(player.current);
+        if (!changed && player.current && !ownerRef.current) applyPlayback(player.current);
       }
       timer = window.setTimeout(refresh, 4000);
     }

@@ -40,6 +40,7 @@ export default function RoyalArcade({
     [ready, H] = useState(false);
   const busy = useRef(false),
     remaining = useRef(0),
+    walletRevision = useRef(0),
     pending = useRef<{ id: string; amount: number } | null>(null),
     screen = useRef<Panel>("game"),
     muted = useRef(false),
@@ -94,16 +95,20 @@ export default function RoyalArcade({
   useEffect(() => {
     mounted.current = true;
     let active = true;
+    let lastRead = 0;
     async function read() {
       if (busy.current) return;
+      const request = ++lastRead;
+      const revision = walletRevision.current;
+      const isCurrent = () => active && !busy.current && request === lastRead && revision === walletRevision.current;
       try {
         const state = await readGame();
-        if (!active || busy.current) return;
+        if (!isCurrent()) return;
         W(state);
         R(state.history[0]);
         H(true);
       } catch {
-        if (active && !busy.current) {
+        if (isCurrent()) {
           H(false);
           N("تعذّر الاتصال بخادم اللعبة");
         }
@@ -162,6 +167,7 @@ export default function RoyalArcade({
       return;
     }
     busy.current = true;
+    walletRevision.current += 1;
     setCelebration(undefined);
     N("جارٍ تأكيد الجولة…");
     const request = pending.current ?? { id: crypto.randomUUID(), amount: stake };

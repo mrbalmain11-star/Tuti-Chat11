@@ -273,7 +273,8 @@ jobs:
             echo "=== CHECK APP PROCESS AFTER LAUNCH ==="
             adb shell pidof com.numyar.totichat.staging
       - name: Publish directly downloadable staging APK
-        if: ${{ !inputs.artifact_only && github.ref == 'refs/heads/integration/legacy-backend-staging' }}
+        if: ${{ (inputs.artifact_only && github.ref == 'refs/heads/integration/games-isolated') ||
+          (!inputs.artifact_only && github.ref == 'refs/heads/integration/legacy-backend-staging') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -289,7 +290,8 @@ jobs:
             --notes "Android staging debug APK for testing. Direct APK download; no ZIP extraction needed." \
             --prerelease
       - name: Verify published APK bytes and v2 signature after GitHub download
-        if: ${{ !inputs.artifact_only && github.ref == 'refs/heads/integration/legacy-backend-staging' }}
+        if: ${{ (inputs.artifact_only && github.ref == 'refs/heads/integration/games-isolated') ||
+          (!inputs.artifact_only && github.ref == 'refs/heads/integration/legacy-backend-staging') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
