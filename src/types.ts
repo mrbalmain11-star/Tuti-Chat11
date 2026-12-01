@@ -103,6 +103,7 @@ export interface GiftItem {
   rarity: 'legendary' | 'epic' | 'rare' | 'common';
   /** Original animation file URL; optional until the licensed asset is uploaded. */
   assetUrl?: string;
+  thumbnailUrl?: string;
   /** Native animation format, never inferred from gift name or price. */
   assetFormat?: 'svga' | 'lottie' | 'json';
 }

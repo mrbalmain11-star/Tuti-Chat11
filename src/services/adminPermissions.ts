@@ -18,6 +18,7 @@ export const adminSections = [
   { id: 'gamesTreasury', label: 'إدارة الألعاب', permission: 'games.manage' },
   { id: 'staff', label: 'الصلاحيات', permission: 'staff.manage', ownerOnly: true },
   { id: 'banners', label: 'البنرات', permission: 'banners.manage' },
+  { id: 'svgaGifts', label: 'هدايا SVGA', permission: 'catalog.manage' },
   { id: 'decorations', label: 'إدارة الزينة والمتجر', permission: 'catalog.manage' },
   { id: 'offers', label: 'العروض', permission: 'offers.manage' },
   { id: 'dailyRewards', label: 'المكافآت اليومية', permission: 'daily_rewards.read' },

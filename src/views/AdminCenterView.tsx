@@ -1,3 +1,4 @@
+import { AdminSvgaGiftsPanel } from './AdminSvgaGiftsPanel';
 import { createPortal } from 'react-dom';
 import { EpicGiftArtwork } from '../components/EpicGiftArtwork';
 import './royal-admin.css';
@@ -32,7 +33,7 @@ const sectionIcons = {
   operations: ScrollText, ids: BadgeCheck, moderation: ShieldCheck, roomAppeals: Gavel,
   customerServiceAppeals: ClipboardCheck, appBans: Ban, agencyActions: Handshake,
   agencyRegistrations: UserPlus, reports: Flag, financeReports: Wallet, agencySupplyRequests: Coins,
-  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, offers: Sparkles,
+  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, svgaGifts: Gift, offers: Sparkles,
   dailyRewards: CalendarCheck, testerBadges: Award,
 } satisfies Record<(typeof adminSections)[number]['id'], typeof ShieldCheck>;
 
@@ -246,6 +247,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'appBans' && <AdminAppBansPanel />}
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}
+                {adminPage === 'svgaGifts' && <AdminSvgaGiftsPanel isOwner={access.role === 'owner'} />}
                 {adminPage === 'decorations' && <AdminDecorationsPanel />}
                 {adminPage === 'offers' && <AdminOffersPanel />}
                 {adminPage === 'dailyRewards' && <AdminDailyRewardsReadOnly />}

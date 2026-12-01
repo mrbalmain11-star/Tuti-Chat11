@@ -1,3 +1,4 @@
+import { SvgaGiftPlayer } from './SvgaGiftPlayer';
 import React, { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Check, ChevronDown, Crown, Gift, Plus } from 'lucide-react';
@@ -22,6 +23,7 @@ export const GiftStoreModal: React.FC = () => {
     selectedGiftReceiver,
   } = useApp();
 
+  const [preview, setPreview] = useState<{ url: string; failed: boolean } | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>('هدية');
   const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null);
   const filteredGifts = gifts.filter(g => g.category === activeCategory);
@@ -46,7 +48,7 @@ export const GiftStoreModal: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [openGiftStore, closing, setOpenGiftStore]);
   useEffect(() => {
-    if (!openGiftStore) { setClosing(false); return; }
+    if (!openGiftStore) { setClosing(false); setPreview(null); return; }
     let current = true;
     const listener = CapacitorApp.addListener('backButton', () => {
       if (current && !requestPending.current) setClosing(true);
@@ -189,11 +191,10 @@ export const GiftStoreModal: React.FC = () => {
           const selected = selectedGift?.id===gift.id;
           const epicKind = gift.id==='epic-imperial-falcon'?'falcon':gift.id==='epic-royal-throne'?'throne':
             gift.id==='epic-legendary-dragon'?'dragon':gift.id==='epic-royal-jet'?'jet':gift.id==='epic-royal-lovers-heart'?'heart':null;
-          const image = gift.assetUrl && /\.(?:png|jpg|jpeg|webp|gif|avif|svg)(?:[?#]|$)/i.test(gift.assetUrl);
           return <button type="button" className="royal-gift-card" aria-pressed={selected} key={gift.id} disabled={sending}
             onClick={()=>setSelectedGiftId(gift.id)}>
             {selected&&<Check className="royal-gift-check" size={15} aria-hidden="true"/>}
-            <span className="royal-gift-art" aria-hidden="true">{image?<img src={gift.assetUrl} alt="" loading="lazy" decoding="async"/>:
+            <span className="royal-gift-art" aria-hidden="true">{gift.thumbnailUrl?<img src={gift.thumbnailUrl} alt="" loading="lazy" decoding="async"/>:
               gift.id==='epic-zulfiqar'?<SwordArt/>:epicKind?<EpicGiftArtwork kind={epicKind}/>:gift.icon}</span>
             <strong>{gift.name}</strong><bdi>{gift.price.toLocaleString('en-US')} 🪙</bdi>
           </button>;
@@ -204,6 +205,9 @@ export const GiftStoreModal: React.FC = () => {
           <span>الإجمالي <bdi>{totalCost.toLocaleString('en-US')}</bdi></span>
           {totalCost>0&&!hasEnoughCoins&&<span role="status">الرصيد غير كافٍ</span>}</div>
         <div className="royal-gift-send">
+          {selectedGift?.assetFormat === 'svga' && selectedGift.assetUrl && <button type="button" disabled={sending}
+            onClick={() => setPreview({ url: selectedGift.assetUrl!, failed: false })}>معاينة</button>}
+
           <button type="button" disabled={sending} onClick={()=>{setOpenGiftStore(false);setOpenRechargeModal(true);}}><Plus size={14}/> شحن</button>
           <select aria-label="كمية الهدية" value={selectedCount} disabled={sending} onChange={event=>setSelectedCount(Number(event.target.value))}>
             {giftCounts.map(count=><option key={count} value={count}>×{count}</option>)}
@@ -213,5 +217,10 @@ export const GiftStoreModal: React.FC = () => {
         </div>
       </footer>
     </section>
+    {preview && <section role="dialog" aria-label="معاينة الهدية" className="absolute inset-0 z-20 bg-black/70">
+      <button type="button" className="absolute right-4 top-12 z-10 rounded bg-emerald-900 px-3 py-2 text-white" onClick={() => setPreview(null)}>إغلاق المعاينة</button>
+      {preview.failed ? <p role="alert" className="absolute inset-x-0 top-1/2 text-center text-white">تعذر تحميل الحركة. تحقق من الاتصال وأعد المحاولة.</p>
+        : <SvgaGiftPlayer url={preview.url} onEnd={() => setPreview(null)} onError={() => setPreview({ ...preview, failed: true })} />}
+    </section>}
   </div>;
 };

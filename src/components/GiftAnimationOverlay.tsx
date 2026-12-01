@@ -1,3 +1,4 @@
+import { SvgaGiftPlayer } from './SvgaGiftPlayer';
 import React, { useEffect, useRef, useState } from 'react';
 import { GiftLottieAnimation } from './GiftLottieAnimation';
 import { X } from 'lucide-react';
@@ -93,10 +94,12 @@ const CinematicGiftVideo: React.FC<{ src: string; label: string; onDone: () => v
 
 export const GiftAnimationOverlay: React.FC = () => {
   const { activeGiftAnimation, clearGiftAnimation } = useApp();
+  const svgaKey = useRef({ event: activeGiftAnimation, key: 0 });
+  if (svgaKey.current.event !== activeGiftAnimation) svgaKey.current = { event: activeGiftAnimation, key: svgaKey.current.key + 1 };
   const [cinematicFailed, setCinematicFailed] = useState(false);
   useEffect(() => { setCinematicFailed(false); }, [activeGiftAnimation?.gift.id, activeGiftAnimation?.sender, activeGiftAnimation?.receiver]);
   useEffect(() => {
-    if (!activeGiftAnimation) return;
+    if (!activeGiftAnimation || activeGiftAnimation.gift.assetFormat === 'svga') return;
     const name = activeGiftAnimation.gift.name;
     const isEpic = getEpicStyle(name) !== null && activeGiftAnimation.gift.price >= 10000;
     const hasOriginalJson = activeGiftAnimation.gift.assetFormat === 'json' && !!activeGiftAnimation.gift.assetUrl;
@@ -107,6 +110,12 @@ export const GiftAnimationOverlay: React.FC = () => {
 
   if (!activeGiftAnimation) return null;
   const { gift, sender, receiver, count, senderAvatar, receiverAvatar } = activeGiftAnimation;
+  if (gift.assetFormat === 'svga' && gift.assetUrl) {
+    return <div className="fixed inset-0 z-[80] pointer-events-none" role="status"
+      aria-label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`}>
+      <SvgaGiftPlayer key={svgaKey.current.key} url={gift.assetUrl} onEnd={clearGiftAnimation} onError={clearGiftAnimation} />
+    </div>;
+  }
   const cinematicUrl = cinematicVideoForGift(gift.id);
   if (cinematicUrl && !cinematicFailed) return <CinematicGiftVideo src={cinematicUrl} label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`} onDone={clearGiftAnimation} onFailure={() => setCinematicFailed(true)} />;
   const epic = gift.price >= 10000 ? getEpicStyle(gift.name) : null;

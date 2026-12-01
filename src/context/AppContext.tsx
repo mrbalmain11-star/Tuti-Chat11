@@ -1,3 +1,4 @@
+import { giftMedia } from '../services/giftMedia';
 import { giftCategory } from '../services/giftCategory';
 import { RoomPinDialog } from '../components/RoomPinDialog';
 import type { RankingPeriod } from '../services/liveRankings';
@@ -695,8 +696,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const request = ++sequence;
       try {
         const { data, error } = await client.from('gift_catalog')
-          .select('id,name,price,icon,category_id,animation_type,rarity,preview_url')
-          .eq('is_active', true).order('price', { ascending: true });
+          .select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order')
+          .eq('is_active', true).order('sort_order', { nullsFirst: true }).order('price', { ascending: true });
         if (error) throw error;
         const allowedAnimation = new Set<GiftItem['animationType']>([
           'lion', 'mosque', 'sword', 'samurai', 'crown', 'car', 'diamond', 'rose',
@@ -705,10 +706,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id: String(g.id), name: String(g.name), price: Number(g.price),
           icon: String(g.icon),
           // Keep animation assets optional: existing gifts continue using their current renderer.
-          assetUrl: typeof g.preview_url === 'string' && /^https:\/\//i.test(g.preview_url) ? g.preview_url : undefined,
-          assetFormat: typeof g.preview_url === 'string' && /\.svga(?:[?#]|$)/i.test(g.preview_url) ? 'svga' as const
-            : typeof g.preview_url === 'string' && /\.lottie(?:[?#]|$)/i.test(g.preview_url) ? 'lottie' as const
-            : typeof g.preview_url === 'string' && /\.json(?:[?#]|$)/i.test(g.preview_url) ? 'json' as const : undefined,
+          ...giftMedia(g.preview_url, g.animation_url),
           category: giftCategory(g.category_id),
           animationType: (allowedAnimation.has(g.animation_type as GiftItem['animationType'])
             ? g.animation_type : 'rose') as GiftItem['animationType'],
@@ -759,7 +757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const [giftResult, profileResult] = await Promise.all([
           realGifts.some(item => item.id === giftId)
             ? Promise.resolve({ data: null, error: null })
-            : client.from('gift_catalog').select('id,name,price,icon,category_id,animation_type,rarity,preview_url').eq('id', giftId).maybeSingle(),
+            : client.from('gift_catalog').select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order').eq('id', giftId).maybeSingle(),
           client.from('profiles').select('id,display_name,avatar_url').in('id', [senderId, recipientId]),
         ]);
         if (!active) return;
@@ -768,8 +766,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const catalogGift = realGifts.find(item => item.id === giftId) ?? (serverGift ? {
           id: String(serverGift.id), name: String(serverGift.name), price: Number(serverGift.price),
           icon: String(serverGift.icon),
-          assetUrl: typeof serverGift.preview_url === 'string' && /^https:\/\//i.test(serverGift.preview_url) ? serverGift.preview_url : undefined,
-          assetFormat: typeof serverGift.preview_url === 'string' && /\.json(?:[?#]|$)/i.test(serverGift.preview_url) ? 'json' as const : undefined,
+          ...giftMedia(serverGift.preview_url, serverGift.animation_url),
           category: giftCategory(serverGift.category_id),
           animationType: (['lion', 'mosque', 'sword', 'samurai', 'crown', 'car', 'diamond', 'rose'].includes(String(serverGift.animation_type))
             ? serverGift.animation_type : 'rose') as GiftItem['animationType'],
@@ -790,7 +787,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           senderAvatar: publicAvatar(sender.avatar_url),
           receiverAvatar: publicAvatar(receiver.avatar_url),
         };
-        if (activeGiftAnimationRef.current) pendingGiftAnimations.current.push(animation);
+        if (activeGiftAnimationRef.current) {
+          if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(animation);
+        }
         else {
           activeGiftAnimationRef.current = animation;
           setActiveGiftAnimation(animation);
@@ -2046,6 +2045,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const giftDeliveryError = (error: unknown): string => {
+    const detail = String((error as { message?: string } | null)?.message ?? '');
+    if (/insufficient.*(coins|balance|funds)|insufficient_balance/i.test(detail)) return 'رصيدك غير كافٍ لإرسال الهدية.';
+    if (/price.*chang|price_mismatch/i.test(detail)) {
+      window.dispatchEvent(new Event('totichat:gift-store-opened'));
+      return 'تغيّر سعر الهدية. راجع السعر المحدّث قبل الإرسال.';
+    }
+    if (/recipient|room member/i.test(detail)) return 'أحد المستلمين غير متاح. راجع قائمة المستلمين.';
+    return 'تعذر تأكيد الإرسال. تحقق من الاتصال وأعد المحاولة بنفس الهدية والكمية والمستلمين.';
+  };
+
+  const giftBalanceRefresh = useRef(0);
+  const refreshGiftBalances = (client: NonNullable<typeof stagingBackend>) => {
+    const refresh = ++giftBalanceRefresh.current;
+    const userId = currentUser.id;
+    void fetchMyWallet().then(wallet => {
+      if (refresh !== giftBalanceRefresh.current) return;
+      setCurrentUser(prev => prev.id === userId ? { ...prev, coins: wallet.coins, diamonds: wallet.diamonds } : prev);
+      window.dispatchEvent(new Event('totichat:wallet-changed'));
+    }).catch(console.error);
+    void client.rpc('staging_my_wealth_exp').abortSignal(AbortSignal.timeout(10000))
+      .then(({ data, error }) => {
+        if (refresh === giftBalanceRefresh.current && !error && typeof data === 'number' && Number.isSafeInteger(data)) {
+          setCurrentUser(prev => prev.id === userId ? { ...prev, wealthExp: data } : prev);
+        }
+      });
+  };
+
   // The server performs atomic balance deduction and idempotent gift delivery.
   const sendGift = async (
     gift: GiftItem,
@@ -2067,7 +2094,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             p_quantity: count,
             p_request_id: requestId,
             p_expected_price: gift.price,
-          })
+          }).abortSignal(AbortSignal.timeout(20000))
         : await stagingBackend.rpc('phase3_send_gift', {
             p_room_id: activeRoom.id,
             p_recipient_id: receiver.id,
@@ -2075,32 +2102,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             p_quantity: count,
             p_request_id: requestId,
             p_expected_price: gift.price,
-          });
+          }).abortSignal(AbortSignal.timeout(20000));
       if (error) throw error;
       if (!data?.id) throw new Error('Gift event not confirmed');
       // Refresh room trophy totals only after the server confirms the gift event.
       window.dispatchEvent(new CustomEvent('totichat:room-gift-confirmed', { detail: activeRoom.id }));
       const confirmedAnimation: GiftAnimationPayload = { gift, sender: currentUser.name, receiver: receiver.name, count, senderAvatar: currentUser.avatar, receiverAvatar: receiver.avatar };
       if (activeGiftAnimationRef.current) {
-        pendingGiftAnimations.current.push(confirmedAnimation);
+        if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(confirmedAnimation);
       } else {
         activeGiftAnimationRef.current = confirmedAnimation;
         setActiveGiftAnimation(confirmedAnimation);
       }
-      const wallet = await fetchMyWallet().catch(() => null);
-      if (wallet) setCurrentUser(prev => ({ ...prev, coins: wallet.coins, diamonds: wallet.diamonds }));
-      window.dispatchEvent(new Event('totichat:wallet-changed'));
-      const { data: wealthTotal, error: wealthError } = await stagingBackend.rpc('staging_my_wealth_exp');
-      if (!wealthError && typeof wealthTotal === 'number' && Number.isSafeInteger(wealthTotal)) {
-        setCurrentUser(prev => ({
-          ...prev,
-          wealthExp: wealthTotal,
-        }));
-      }
+      refreshGiftBalances(stagingBackend);
       return true;
     } catch (error) {
       console.error('Gift delivery failed:', error);
-      alert('فشل إرسال الهدية أو رفض الخادم العملية. لم يتم تأكيد الخصم.');
+      alert(giftDeliveryError(error));
       return false;
     }
   };
@@ -2129,7 +2147,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         p_quantity: count,
         p_request_id: requestId,
         p_expected_price: gift.price,
-      });
+      }).abortSignal(AbortSignal.timeout(20000));
       if (error) throw error;
       if (!data?.id || !Array.isArray(data.results) || data.results.length !== receivers.length) {
         throw new Error('Atomic group gift was not confirmed');
@@ -2150,24 +2168,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           senderAvatar: currentUser.avatar,
           receiverAvatar: receiver.avatar,
         };
-        if (activeGiftAnimationRef.current) pendingGiftAnimations.current.push(animation);
+        if (activeGiftAnimationRef.current) {
+          if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(animation);
+        }
         else {
           activeGiftAnimationRef.current = animation;
           setActiveGiftAnimation(animation);
         }
       }
       window.dispatchEvent(new CustomEvent('totichat:room-gift-confirmed', { detail: activeRoom.id }));
-      const wallet = await fetchMyWallet().catch(() => null);
-      if (wallet) setCurrentUser(prev => ({ ...prev, coins: wallet.coins, diamonds: wallet.diamonds }));
-      window.dispatchEvent(new Event('totichat:wallet-changed'));
-      const { data: wealthTotal, error: wealthError } = await stagingBackend.rpc('staging_my_wealth_exp');
-      if (!wealthError && typeof wealthTotal === 'number' && Number.isSafeInteger(wealthTotal)) {
-        setCurrentUser(prev => ({ ...prev, wealthExp: wealthTotal }));
-      }
+      refreshGiftBalances(stagingBackend);
       return true;
     } catch (error) {
       console.error('Atomic group gift delivery failed:', error);
-      alert('لم يؤكد الخادم إرسال المجموعة. لم تُعرض نتيجة الإرسال كناجحة؛ أعد المحاولة بنفس الطلب.');
+      alert(giftDeliveryError(error));
       return false;
     }
   };
