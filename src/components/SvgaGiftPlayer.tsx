@@ -93,9 +93,16 @@ export function SvgaGiftPlayer({ url, onEnd, onError }: {
       const [asset, svga] = await Promise.all([loadAsset(url), import('svga')]);
       if (!active) return;
       objectUrl = URL.createObjectURL(asset);
-      parser = new svga.Parser();
+      // SVGA stores embedded MP3 tracks alongside images. Decode visual layers
+      // only so a gift never opens an audio stream in the room.
+      parser = new svga.Parser({ isDisableImageBitmapShim: true });
       const movie = await parser.load(objectUrl);
       if (!active) return;
+      for (const [key, image] of Object.entries(movie.images)) {
+        if (key.startsWith('audio_') || (typeof image === 'string' && image.startsWith('SUQz'))) {
+          delete movie.images[key];
+        }
+      }
       player = new svga.Player({ container: element, loop: 1, isCacheFrames: false });
       mounting = true;
       try {

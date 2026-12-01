@@ -1,0 +1,1 @@
+Rebuild staging APK with verified SVGA image decoding for gifts with embedded audio.
