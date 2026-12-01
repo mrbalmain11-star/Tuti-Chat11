@@ -1,52 +1,60 @@
 import { integerDigits } from '../utils/digits';
 import { useState } from 'react';
 import { adminSections, canAssignSection, staffRoles, type StaffRole } from '../services/adminPermissions';
+import { findAdminIdentity, type AdminIdentity } from '../services/adminIdentity';
+import { imageUrl } from '../services/imageUrl';
 import { stagingBackend } from '../services/stagingBackend';
 
 export function AdminStaffPanel() {
   const [target, setTarget] = useState('');
-  const [person, setPerson] = useState<string | null>(null);
+  const [person, setPerson] = useState<AdminIdentity | null>(null);
   const [role, setRole] = useState<StaffRole>('admin');
   const [permissions, setPermissions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const inputId = /^[0-9]{6}$/.test(target) ? Number(target) : null;
+  const validId = /^[1-9][0-9]{1,9}$/.test(target);
 
   const submit = async (action: 'lookup' | 'save') => {
-    if (!stagingBackend || inputId === null || busy) return;
+    if (!stagingBackend || !validId || busy || (action === 'save' && !person)) return;
     setBusy(true);
     setMessage('');
     try {
-      const { data, error } = await stagingBackend.rpc('owner_staff_by_public_id', {
-        p_public_id: inputId, p_action: action,
+      if (action === 'lookup') setPerson(null);
+      const account = action === 'lookup' ? await findAdminIdentity(target, 'staff.manage') : person;
+      if (!account) return;
+      const { data, error } = await stagingBackend.rpc('owner_staff_by_user_id', {
+        p_user_id: account.userId, p_action: action,
         ...(action === 'save' ? { p_role: role, p_permissions: permissions } : {}),
       });
       if (error) throw error;
       if (action === 'lookup') {
-        setPerson(data.name);
+        setPerson(account);
         const nextRole = data.role === 'super_admin' || data.role === 'customer_service' ? data.role : 'admin';
         setRole(nextRole);
         setPermissions(adminSections.filter(item => canAssignSection(nextRole, item) && data.permissions.includes(item.permission)).map(item => item.permission));
       } else setMessage('تم حفظ الرتبة والصلاحيات');
     } catch (error) {
       const detail = (error as { message?: string }).message;
-      setMessage(detail === 'USER_NOT_FOUND' ? 'ما لكينا حساب بهذا الـID' : 'تعذر تحميل أو حفظ صلاحيات هذا الحساب');
+      setMessage(error instanceof Error ? error.message : detail === 'PROTECTED_ACCOUNT' ? 'هذا الحساب محمي' : 'تعذر تحميل أو حفظ صلاحيات هذا الحساب');
     } finally { setBusy(false); }
   };
 
   return <section className="space-y-4 rounded-2xl border border-amber-200 bg-white p-4">
     <label className="block text-sm font-bold">ID الموظف
-      <input dir="ltr" inputMode="numeric" maxLength={6} value={target} disabled={busy}
+      <input dir="ltr" inputMode="numeric" maxLength={10} value={target} disabled={busy}
         onChange={event => {
           setTarget(integerDigits(event.target.value));
           setPerson(null); setPermissions([]); setMessage('');
         }}
         placeholder="123456" className="mt-2 w-full rounded-xl border p-3" />
     </label>
-    <button type="button" disabled={busy || inputId === null} onClick={() => void submit('lookup')}
+    <button type="button" disabled={busy || !validId} onClick={() => void submit('lookup')}
       className="rounded-xl border border-amber-200 px-4 py-2 font-bold disabled:opacity-40">عرض الحساب</button>
     {person !== null && <>
-      <p className="font-bold">{person} · <bdi>{target}</bdi></p>
+      <div className="flex items-center gap-2 font-bold">
+        {imageUrl(person.avatarUrl) && <img src={imageUrl(person.avatarUrl)} alt="" className="size-9 rounded-full object-cover" />}
+        <span>{person.name} · <bdi>{person.normalId}</bdi>{person.specialId && <> · <bdi>{person.specialId}</bdi></>}</span>
+      </div>
       <label className="block text-sm font-bold">الرتبة
         <select value={role} disabled={busy} className="mt-2 w-full rounded-xl border p-3"
           onChange={event => {
