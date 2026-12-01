@@ -19,6 +19,7 @@ export const adminSections = [
   { id: 'staff', label: 'الصلاحيات', permission: 'staff.manage', ownerOnly: true },
   { id: 'banners', label: 'البنرات', permission: 'banners.manage' },
   { id: 'svgaGifts', label: 'هدايا SVGA', permission: 'catalog.manage' },
+  { id: 'giftPrices', label: 'إدارة أسعار الهدايا', permission: 'gift_prices.manage' },
   { id: 'decorations', label: 'إدارة الزينة والمتجر', permission: 'catalog.manage' },
   { id: 'offers', label: 'العروض', permission: 'offers.manage' },
   { id: 'dailyRewards', label: 'المكافآت اليومية', permission: 'daily_rewards.read' },

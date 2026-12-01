@@ -6,7 +6,14 @@ import './royal-gifts.css';
 import { useApp } from '../context/AppContext';
 import { EpicGiftArtwork } from './EpicGiftArtwork';
 import { SwordArt } from './GiftAnimationOverlay';
+import { stagingBackend } from '../services/stagingBackend';
 import { sounds } from '../utils/audio';
+
+type LuckyPolicy = {
+  enabled: boolean;
+  currency: string;
+  tiers: { rewardTier: string; label: string; weight: number; multiplier: number; maxDailyWins: number | null }[];
+};
 
 const giftCounts = [1, 7, 17, 77, 777];
 
@@ -37,6 +44,17 @@ export const GiftStoreModal: React.FC = () => {
   const grid = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
   const groupRequestId = useRef<string | null>(null);
+  const [luckyPolicy, setLuckyPolicy] = useState<LuckyPolicy | null>(null);
+  useEffect(() => {
+    setLuckyPolicy(null);
+    if (!openGiftStore || activeCategory !== 'حظ' || !stagingBackend) return;
+    let active = true;
+    void stagingBackend.rpc('phase6_lucky_gift_policy').then(({ data, error }) => {
+      if (active && !error && Array.isArray(data?.tiers)) setLuckyPolicy(data as LuckyPolicy);
+    });
+    return () => { active = false; };
+  }, [openGiftStore, activeCategory]);
+
 
   useEffect(() => {
     if (openGiftStore) window.dispatchEvent(new Event('totichat:gift-store-opened'));
@@ -171,6 +189,16 @@ export const GiftStoreModal: React.FC = () => {
         {['هدية','الأمة','مخصص','حظ','CP'].map(category=><button type="button" key={category}
           disabled={sending} aria-pressed={activeCategory===category} onClick={()=>{setActiveCategory(category);setSelectedGiftId(null);}}>{category}</button>)}
       </div>
+      {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs">
+        <summary>قواعد هدايا الحظ</summary>
+        {luckyPolicy?.enabled && luckyPolicy.currency === 'LUCKY_POINTS_NON_REDEEMABLE' ? <>
+          <p>مكافآت الحظ نقاط خاصة غير قابلة للتحويل أو السحب. تتغير الاحتمالات عند بلوغ الحدود اليومية.</p>
+          {luckyPolicy.tiers.map(tier => <p key={tier.rewardTier}>
+            {tier.label} · <bdi>×{tier.multiplier}</bdi> · <bdi>{(100 * tier.weight / luckyPolicy.tiers.reduce((total, item) => total + item.weight, 0)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</bdi>
+            {tier.maxDailyWins !== null && <> · الحد اليومي <bdi>{tier.maxDailyWins}</bdi></>}
+          </p>)}
+        </> : <p>تعذّر عرض قواعد الحظ المعتمدة حالياً.</p>}
+      </details>}
       <div className="royal-gift-recipients">
         {!effectiveGroup && <label>
           المستلم

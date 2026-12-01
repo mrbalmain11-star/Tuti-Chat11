@@ -30,3 +30,31 @@
 .royal-admin-tile:disabled {cursor:default}
 .royal-admin-finance .bg-amber-50 {background:#173b29;color:#fff3ce}
 .royal-admin-finance .bg-red-50 {background:#3b2522;color:#ffc2ab}
+
+.royal-admin main :is(form,section,article,div).bg-white {
+  background-color:#103d30;
+  color:#fff;
+  border-color:#a98142;
+}
+.royal-admin main :is(input:not([type="checkbox"],[type="radio"]),select,textarea) {
+  color:#fff;
+  background-color:#092e25;
+  border-color:#a98142;
+  color-scheme:dark;
+}
+.royal-admin main :is(input,textarea)::placeholder {color:#c5d5cd;opacity:1}
+.royal-admin main input::file-selector-button {
+  color:#fff4d5;
+  background:#164c3a;
+  border:1px solid #a98142;
+  border-radius:.4rem;
+  padding:.25rem .5rem;
+}
+.royal-admin main :is(input,select,textarea,button):focus-visible {outline:2px solid #f4d076;outline-offset:2px}
+.royal-admin main :is(form,section,article,div).bg-white :is(.text-amber-700,.text-amber-800,.text-amber-900) {color:#ffdc84}
+.royal-admin main :is(form,section,article,div).bg-white :is(.text-green-700,.text-emerald-700) {color:#8be5bd}
+.royal-admin main :is(form,section,article,div).bg-white :is(.text-red-700,.text-rose-700) {color:#ffbdb7}
+.royal-admin main :is(form,section,article,div).bg-white :is(input:not([type="checkbox"],[type="radio"]),select,textarea) {
+  color:#fff;
+  background:#092e25;
+}

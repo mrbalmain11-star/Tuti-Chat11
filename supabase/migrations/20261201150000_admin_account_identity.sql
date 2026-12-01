@@ -227,3 +227,22 @@ $$;
 revoke all on function public.admin_edit_special_id(uuid,text,text,text) from public,anon;
 grant execute on function public.admin_edit_special_id(uuid,text,text,text) to authenticated;
 
+
+create function public.admin_set_special_identity(p_account_id integer,p_expected text,p_code text,p_reason text,p_request_id uuid)
+returns void language plpgsql security definer set search_path='' as $$
+declare target uuid;
+begin
+  if not coalesce(phase3.admin_section_allowed('ids.manage'),false) then
+    raise exception 'SPECIAL_ID_FORBIDDEN' using errcode='42501';
+  end if;
+  select id into target from public.profiles where public_id=p_account_id;
+  if not found then raise exception 'USER_NOT_FOUND'; end if;
+  if p_expected is null then
+    perform phase3.special_id_grant(target,p_code,p_reason,p_request_id);
+  else
+    perform public.admin_edit_special_id(target,p_expected,p_code,p_reason);
+  end if;
+end;
+$$;
+revoke all on function public.admin_set_special_identity(integer,text,text,text,uuid) from public,anon;
+grant execute on function public.admin_set_special_identity(integer,text,text,text,uuid) to authenticated;

@@ -1,7 +1,6 @@
 import { stagingBackend } from './stagingBackend';
 
 export type AdminIdentity = {
-  userId: string;
   name: string;
   normalId: number;
   specialId: string | null;

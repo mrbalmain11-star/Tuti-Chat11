@@ -175,9 +175,22 @@ export const VIP_TIERS: VipTierData[] = [
 
 type PopupType = 'badge' | 'nickname' | 'bubble' | 'headframe' | null;
 
-// Staging currently has different VIP prices in store_catalog and the purchase RPC.
-// Keep purchases unavailable until the owner confirms one authoritative price list.
-const VIP_PURCHASE_PRICES_RECONCILED = false;
+type VipOffer = { tier: number; price: number; days: number };
+
+async function loadVipOffers() {
+  if (!stagingBackend) throw new Error('تعذر الاتصال بالخادم');
+  const { data, error } = await stagingBackend.from('store_catalog')
+    .select('id,vip_level,price,duration_days')
+    .eq('category','vip').eq('is_active',true).eq('is_reward',false).eq('currency','gold');
+  if (error) throw error;
+  return Object.fromEntries((data ?? []).flatMap(row => {
+    const tier = Number(row.vip_level);
+    const price = Number(row.price);
+    const days = Number(row.duration_days);
+    return row.id === 'vip' + tier && Number.isSafeInteger(price) && price > 0 && Number.isInteger(days) && days > 0
+      ? [[tier, { tier, price, days }]] : [];
+  })) as Partial<Record<number,VipOffer>>;
+}
 
 export const VipModal: React.FC = () => {
   const {
@@ -192,6 +205,30 @@ export const VipModal: React.FC = () => {
 
   const [myPublicId, setMyPublicId] = useState<number | null>(null);
   const [vipPurchaseBusy, setVipPurchaseBusy] = useState(false);
+  const [vipOffers, setVipOffers] = useState<Partial<Record<number,VipOffer>>>({});
+  const [offerStatus, setOfferStatus] = useState('جارٍ تحميل السعر…');
+  const purchaseRequest = useRef<{ key: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!openVipModal) return;
+    let active = true;
+    const refresh = () => {
+      void loadVipOffers().then(offers => {
+        if (active) {
+          setVipOffers(offers);
+          setOfferStatus('السعر غير محدد');
+        }
+      }).catch(() => {
+        if (active) {
+          setVipOffers({});
+          setOfferStatus('تعذّر جلب السعر');
+        }
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [openVipModal, currentUser.id]);
+
   useEffect(() => {
     if (!openVipModal) { setMyPublicId(null); return; }
     let active = true;
@@ -207,6 +244,7 @@ export const VipModal: React.FC = () => {
   });
   const activeTier = VIP_TIERS[activeTierIdx];
   const level = activeTier.level;
+  const offer = vipOffers[level];
   const perks = [
     ['إطار الصورة الشخصية', 'متاح'],
     ['فقاعة الكتابة', hasVipChatBubble(level) ? 'متاحة' : 'التصميم المعتمد غير متوفر'],
@@ -263,38 +301,46 @@ export const VipModal: React.FC = () => {
 
   // All VIP purchases are settled atomically by Supabase, never by profile edits.
   const handleAction = async () => {
-    if (vipPurchaseBusy) return;
+    if (vipPurchaseBusy || !offer || !stagingBackend || currentUser.vipLevel > level) return;
     sounds.playClick();
-    if (isAlreadyOwned) {
-      setGiftSuccessToast('هذه الرتبة مملوكة بالفعل؛ لا حاجة إلى شراء جديد.');
+    if ((currentUser.coins ?? 0) < offer.price) {
+      setGiftSuccessToast('رصيد الكوينز غير كافٍ.');
       return;
     }
-    if (activeTier.level !== currentUser.vipLevel + 1) { setGiftSuccessToast('يجب شراء المستوى التالي بالتسلسل فقط.'); return; }
-    if (!VIP_PURCHASE_PRICES_RECONCILED) {
-      setGiftSuccessToast('شراء VIP متوقف مؤقتاً حتى توحيد أسعار الكتالوج والخادم. لم يتم الخصم.');
-      return;
-    }
-    if (!stagingBackend) {
-      alert('تعذر الاتصال بخادم الشراء.');
-      return;
-    }
+    if (!window.confirm(`تأكيد شراء ${activeTier.name} مقابل ${offer.price.toLocaleString('en-US')} كوينز لمدة ${offer.days} يوماً؟`)) return;
+    const key = JSON.stringify([currentUser.id, offer.tier, offer.price, offer.days]);
+    const request = purchaseRequest.current?.key === key ? purchaseRequest.current : { key, id: crypto.randomUUID() };
+    purchaseRequest.current = request;
     setVipPurchaseBusy(true);
     try {
-      const { data, error } = await stagingBackend.rpc('staging_purchase_vip', {
-        p_tier: activeTier.level,
-        p_request_id: crypto.randomUUID(),
+      const { data, error } = await stagingBackend.rpc('purchase_catalog_vip', {
+        p_tier: offer.tier,
+        p_expected_price: offer.price,
+        p_expected_days: offer.days,
+        p_request_id: request.id,
       });
       if (error) throw error;
       if (!data?.success) throw new Error('VIP purchase not confirmed');
+      purchaseRequest.current = null;
       window.dispatchEvent(new Event('totichat:wallet-changed'));
       window.dispatchEvent(new Event('totichat:vip-changed'));
       sounds.playLevelUp();
       confetti({ particleCount: 150, spread: 100, origin: { y: 0.5 },
         colors: [activeTier.themeColor, '#f59e0b', '#ffd700', '#ffffff'] });
-      setGiftSuccessToast(`🎉 تم شراء ${activeTier.name} بنجاح لمدة ${activeTier.durationDays} يوماً!`);
+      setGiftSuccessToast(`🎉 تم شراء ${activeTier.name} بنجاح لمدة ${offer.days} يوماً!`);
     } catch (error) {
       console.error('VIP purchase rejected:', error);
-      alert('فشل شراء VIP. لم يتم تأكيد أي خصم. تحقق من الرصيد والاتصال ثم حاول مجدداً.');
+      const code = (error as { message?: string })?.message;
+      if (code === 'VIP_PRICE_CHANGED' || code === 'VIP_PRICE_UNAVAILABLE') {
+        setVipOffers(await loadVipOffers().catch(() => ({})));
+        setGiftSuccessToast('تغيّر السعر أو توفر المستوى. راجع السعر وأكّد الشراء مجدداً.');
+      } else if (code === 'VIP_EXISTING_ENTITLEMENT') {
+        setGiftSuccessToast('لديك اشتراك دائم أو رتبة أعلى سارية.');
+      } else if (code === 'VIP_INSUFFICIENT_COINS') {
+        setGiftSuccessToast('رصيد الكوينز غير كافٍ.');
+      } else {
+        setGiftSuccessToast('تعذّر تأكيد الشراء. أعد المحاولة لنفس العرض.');
+      }
     } finally {
       setVipPurchaseBusy(false);
     }
@@ -597,8 +643,8 @@ export const VipModal: React.FC = () => {
           <div className="text-right">
             <span className="text-[10px] text-slate-400 block font-bold">سعر الاشتراك:</span>
             <div className="flex items-center gap-1 font-mono font-black text-amber-300 text-sm">
-              <span>{VIP_PURCHASE_PRICES_RECONCILED ? activeTier.price.toLocaleString('en-US') : 'غير متاح'}</span>
-              {VIP_PURCHASE_PRICES_RECONCILED && <span className="text-xs font-sans text-amber-400">كوينز 🪙</span>}
+              <span>{offer ? offer.price.toLocaleString('en-US') : offerStatus}</span>
+              {offer && <span className="text-xs font-sans text-amber-400">كوينز 🪙 · {offer.days} يوم</span>}
             </div>
           </div>
 
@@ -617,7 +663,7 @@ export const VipModal: React.FC = () => {
             </button>
 
             {/* Main Action Button: بالفعل تمتلك / شراء الآن */}
-            {isAlreadyOwned ? (
+            {currentUser.vipLevel > level ? (
               <span className="flex items-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-900 px-3 py-2.5 text-xs font-black text-white">
                 <Check className="h-4 w-4" />
                 {isCurrentActive ? 'الرتبة المفعّلة' : 'رتبة أقل من رتبتك الحالية'}
@@ -625,11 +671,11 @@ export const VipModal: React.FC = () => {
             ) : (
               <button
                 onClick={handleAction}
-                disabled={!VIP_PURCHASE_PRICES_RECONCILED || vipPurchaseBusy}
+                disabled={!offer || vipPurchaseBusy}
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black text-xs transition active:scale-95 cursor-pointer shadow-[0_2px_15px_rgba(245,158,11,0.6)] border border-yellow-200 flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span>{VIP_PURCHASE_PRICES_RECONCILED ? 'شراء الآن' : 'الشراء غير متاح'}</span>
-                {VIP_PURCHASE_PRICES_RECONCILED && <span>🪙</span>}
+                <span>{vipPurchaseBusy ? 'جارٍ الشراء…' : offer ? (isCurrentActive ? 'تجديد' : 'شراء الآن') : 'الشراء غير متاح'}</span>
+                {offer && <span>🪙</span>}
               </button>
             )}
           </div>
@@ -780,9 +826,7 @@ export const VipModal: React.FC = () => {
                       <button
                         onClick={() => {
                           sounds.playClick();
-                          if (!VIP_PURCHASE_PRICES_RECONCILED) {
-                            handleAction();
-                          } else if ((currentUser.coins ?? 0) >= activeTier.price) {
+                          if (!offer || (currentUser.coins ?? 0) >= offer.price) {
                             handleAction();
                           } else {
                             setActivePopup(null);
@@ -792,7 +836,7 @@ export const VipModal: React.FC = () => {
                         className="w-full h-12.5 rounded-full bg-gradient-to-r from-[#FFE58A] via-[#FFD666] to-[#F5A623] hover:brightness-105 active:scale-98 transition shadow-[0_4px_18px_rgba(245,166,35,0.45)] cursor-pointer flex items-center justify-center gap-2 text-[#3D2105] font-black text-sm"
                       >
                         <span>إلى الشحن</span>
-                        {VIP_PURCHASE_PRICES_RECONCILED && <span className="font-mono text-xs opacity-80">({activeTier.price.toLocaleString('en-US')} 🪙)</span>}
+                        {offer && <span className="font-mono text-xs opacity-80">({offer.price.toLocaleString('en-US')} 🪙)</span>}
                       </button>
                     )}
                   </div>

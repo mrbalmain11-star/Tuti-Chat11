@@ -22,6 +22,7 @@ import { SupplyReview } from '../features/rechargeAgent/SupplyReview';
 import { AdminAccountResetPanel } from './AdminAccountResetPanel';
 import { AdminEmbeddedGamesPanel } from './AdminEmbeddedGamesPanel';
 import { AdminStaffPanel } from './AdminStaffPanel';
+import { AdminGiftPricesPanel } from './AdminGiftPricesPanel';
 import { AdminTesterBadgesPanel } from './AdminTesterBadgesPanel';
 import { ArrowRight, RefreshCw, ShieldCheck, Users, Building2, Radio, Gift, BarChart3, UserCog,
   ScrollText, BadgeCheck, Gavel, ClipboardCheck, Ban, Handshake, UserPlus, Flag, Wallet, Coins, Gamepad2,
@@ -33,7 +34,7 @@ const sectionIcons = {
   operations: ScrollText, ids: BadgeCheck, moderation: ShieldCheck, roomAppeals: Gavel,
   customerServiceAppeals: ClipboardCheck, appBans: Ban, agencyActions: Handshake,
   agencyRegistrations: UserPlus, reports: Flag, financeReports: Wallet, agencySupplyRequests: Coins,
-  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, svgaGifts: Gift, offers: Sparkles,
+  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, svgaGifts: Gift, giftPrices: Coins, offers: Sparkles,
   dailyRewards: CalendarCheck, testerBadges: Award,
 } satisfies Record<(typeof adminSections)[number]['id'], typeof ShieldCheck>;
 
@@ -248,6 +249,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}
                 {adminPage === 'svgaGifts' && <AdminSvgaGiftsPanel isOwner={access.role === 'owner'} />}
+                {adminPage === 'giftPrices' && <AdminGiftPricesPanel />}
                 {adminPage === 'decorations' && <AdminDecorationsPanel />}
                 {adminPage === 'offers' && <AdminOffersPanel />}
                 {adminPage === 'dailyRewards' && <AdminDailyRewardsReadOnly />}

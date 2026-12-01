@@ -22,8 +22,8 @@ export function AdminStaffPanel() {
       if (action === 'lookup') setPerson(null);
       const account = action === 'lookup' ? await findAdminIdentity(target, 'staff.manage') : person;
       if (!account) return;
-      const { data, error } = await stagingBackend.rpc('owner_staff_by_user_id', {
-        p_user_id: account.userId, p_action: action,
+      const { data, error } = await stagingBackend.rpc('owner_staff_by_public_id', {
+        p_public_id: account.normalId, p_action: action,
         ...(action === 'save' ? { p_role: role, p_permissions: permissions } : {}),
       });
       if (error) throw error;

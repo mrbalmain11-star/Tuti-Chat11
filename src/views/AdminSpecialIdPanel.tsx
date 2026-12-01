@@ -35,14 +35,10 @@ export const AdminSpecialIdPanel: React.FC = () => {
         if (checkError) throw checkError;
         if (data !== true) throw new Error('الآيدي المميز مستخدم بالفعل');
       }
-      const { error: rpcError } = account.specialId
-        ? await stagingBackend.rpc('admin_edit_special_id', {
-            p_target: account.userId, p_expected: account.specialId,
-            p_code: revoke ? null : specialId, p_reason: reason.trim(),
-          })
-        : await stagingBackend.rpc('phase5_special_id_grant', {
-            p_target: account.userId, p_public_id: specialId, p_reason: reason.trim(), p_request_id: crypto.randomUUID(),
-          });
+      const { error: rpcError } = await stagingBackend.rpc('admin_set_special_identity', {
+        p_account_id: account.normalId, p_expected: account.specialId,
+        p_code: revoke ? null : specialId, p_reason: reason.trim(), p_request_id: crypto.randomUUID(),
+      });
       if (rpcError) throw rpcError;
       setAccount({ ...account, specialId: revoke ? null : specialId });
       setNotice(revoke ? 'تم سحب الآيدي المميز' : 'تم حفظ الآيدي المميز وتسجيل العملية');
