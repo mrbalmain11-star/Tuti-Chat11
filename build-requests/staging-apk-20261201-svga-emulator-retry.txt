@@ -1,0 +1,1 @@
+Rebuild signed SVGA APK and verify install using hardware acceleration when available or the Android emulator TCG fallback.

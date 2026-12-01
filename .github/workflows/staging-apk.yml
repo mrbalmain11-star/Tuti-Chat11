@@ -331,9 +331,31 @@ jobs:
               assert "arm64-v8a" in abis or "armeabi-v7a" in abis, f"APK has no ARM native libraries: {abis}"
           print("Android 14 package and ARM ABI metadata compatible (device installation still requires physical test)")
           PY
+      # Retain the signed package for CI diagnosis if the emulator cannot start.
+      - name: Upload signed APK to workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TotiChat-Staging-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Enable emulator hardware acceleration when available
+        run: |
+          if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is accessible to the runner"
+          else
+            echo "KVM is unavailable; emulator will use software acceleration"
+          fi
       # A successful build is NOT a successful install. Do not publish unless
       # the package manager installs and launches the exact release APK.
       - name: Verify APK actually installs on Android 14 emulator
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -342,17 +364,8 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 2048
           disable-animations: false
+          emulator-boot-timeout: 900
           script: bash .github/scripts/verify-staging-emulator-install.sh
-      # Keep a GitHub Actions artifact for a visible download on the run page.
-      # The Release asset below remains the direct .apk download (no ZIP extraction).
-      - name: Upload verified APK to workflow Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: TotiChat-Staging-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
       - name: Confirm verified APK is ready for release
         run: test -s android/app/build/outputs/apk/release/app-release.apk
       - name: Publish directly downloadable staging APK
