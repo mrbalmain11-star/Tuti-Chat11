@@ -508,8 +508,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const currentRequest = ++request;
       const { data: auth, error: authError } = await stagingBackend!.auth.getUser();
       if (authError || !auth.user) return;
-      const { data, error } = await stagingBackend!.from('vip_entitlements')
-        .select('tier,expires_at').eq('user_id', auth.user.id).maybeSingle();
+      const { data, error } = await stagingBackend!.rpc('my_effective_vip').maybeSingle<{tier: number; expires_at: string | null}>();
       if (error) throw error;
       if (!active || currentRequest !== request) return;
       window.clearTimeout(expiryTimer);
@@ -519,7 +518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (tier && Number.isFinite(expiresIn)) {
         expiryTimer = window.setTimeout(() => {
           if (!active) return;
-          if (Date.now() >= Date.parse(data!.expires_at)) {
+          if (data?.expires_at && Date.now() >= Date.parse(data.expires_at)) {
             setCurrentUser(prev => prev.vipExpiry === data!.expires_at ? { ...prev, vipLevel: 0 } : prev);
           }
           onChanged();
@@ -532,6 +531,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('focus', onChanged);
     const onVisible = () => { if (document.visibilityState === 'visible') onChanged(); };
     document.addEventListener('visibilitychange', onVisible);
+    const vipPoll = window.setInterval(onVisible, 30000);
     const vipClient = stagingBackend!;
     const vipChannel = vipClient.channel('staging-my-vip-refresh')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vip_entitlements' },
@@ -540,6 +540,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
       window.clearTimeout(expiryTimer);
+      window.clearInterval(vipPoll);
       window.removeEventListener('totichat:vip-changed', onChanged);
       window.removeEventListener('focus', onChanged);
       document.removeEventListener('visibilitychange', onVisible);
