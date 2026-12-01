@@ -7,6 +7,7 @@ interface CatalogGift {
   name: string;
   price: number;
   category_id: string;
+  relationship_type_id: string | null;
   preview_url: string;
   animation_url: string;
   sort_order: number;
@@ -16,7 +17,7 @@ interface CatalogGift {
 }
 
 const newGift: CatalogGift = {
-  id: '', name: '', price: 1, category_id: 'gift', preview_url: '', animation_url: '',
+  id: '', name: '', price: 1, category_id: 'gift', relationship_type_id: null, preview_url: '', animation_url: '',
   sort_order: 0, is_active: false, global_announcement_enabled: false, commercial_rights_verified: false,
 };
 const assetBase = 'https://rziaedugbdwefbefcxjt.supabase.co/storage/v1/object/public/totichat-gifts/';
@@ -25,6 +26,7 @@ const inputStyle = 'block w-full rounded-lg border border-amber-300 bg-white p-2
 export function AdminSvgaGiftsPanel({ isOwner }: { isOwner: boolean }) {
   const [gifts, setGifts] = useState<CatalogGift[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; label: string }>>([]);
+  const [relationshipTypes, setRelationshipTypes] = useState<Array<{ id: string; label: string }>>([]);
   const [item, setItem] = useState<CatalogGift>(newGift);
   const [creating, setCreating] = useState(true);
   const [busy, setBusy] = useState(true);
@@ -36,6 +38,7 @@ export function AdminSvgaGiftsPanel({ isOwner }: { isOwner: boolean }) {
     if (!response || response.error) throw response?.error ?? new Error('Backend unavailable');
     setGifts(response.data.gifts);
     setCategories(response.data.categories);
+    setRelationshipTypes(response.data.relationship_types ?? []);
   }
 
   useEffect(() => {
@@ -94,9 +97,19 @@ export function AdminSvgaGiftsPanel({ isOwner }: { isOwner: boolean }) {
       </label>}
       <label>الاسم<input className={inputStyle} required maxLength={100} value={item.name} onChange={event => update('name', event.target.value)} /></label>
       <label>السعر<input className={inputStyle} dir="ltr" type="number" required min={1} max={1000000000} value={item.price} onChange={event => update('price', Number(event.target.value))} /></label>
-      <label>التصنيف<select className={inputStyle} value={item.category_id} onChange={event => update('category_id', event.target.value)}>
+      <label>التصنيف<select className={inputStyle} value={item.category_id}
+        onChange={event => {
+          const category = event.target.value;
+          setItem(current => ({ ...current, category_id: category, relationship_type_id: null }));
+        }}>
         {categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
       </select></label>
+      {item.category_id === 'cp' && <label>نوع علاقة CP
+        <select className={inputStyle} required value={item.relationship_type_id ?? ''} onChange={event => update('relationship_type_id', event.target.value || null)}>
+          <option value="">اختر نوع العلاقة</option>
+          {relationshipTypes.map(type => <option key={type.id} value={type.id}>{type.label}</option>)}
+        </select>
+      </label>}
       <label>رابط الصورة المصغرة<input className={inputStyle} dir="ltr" required value={item.preview_url} onChange={event => update('preview_url', event.target.value)} /></label>
       <label>رابط حركة SVGA<input className={inputStyle} dir="ltr" required value={item.animation_url} onChange={event => update('animation_url', event.target.value)} /></label>
       <label>ترتيب الظهور<input className={inputStyle} dir="ltr" required type="number" min={0} max={100000} value={item.sort_order} onChange={event => update('sort_order', Number(event.target.value))} /></label>
