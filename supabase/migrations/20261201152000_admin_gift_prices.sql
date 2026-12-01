@@ -1,3 +1,12 @@
+alter table phase3.admin_access drop constraint admin_access_permissions_check;
+alter table phase3.admin_access add constraint admin_access_permissions_check check (permissions <@ array[
+  'stats.read','users.manage','agencies.read','rooms.read','operations.read','ids.manage',
+  'room.moderate','room.appeals','support.appeals','app_bans.manage','agency.actions',
+  'host_agency.open','reports.moderate','reports.read','recharge.manage','staff.manage',
+  'banners.manage','catalog.manage','offers.manage','daily_rewards.read','tester_badges.manage',
+  'games.manage','gift_prices.manage'
+]::text[]);
+
 create table phase3.admin_gift_price_history (
   actor_id uuid not null references auth.users(id),
   request_id uuid not null,
