@@ -1,0 +1,1 @@
+Build TotiChat with verified SVGA visual playback and repaired Android signing step.

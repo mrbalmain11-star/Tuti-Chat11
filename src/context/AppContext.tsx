@@ -2052,7 +2052,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.dispatchEvent(new Event('totichat:gift-store-opened'));
       return 'تغيّر سعر الهدية. راجع السعر المحدّث قبل الإرسال.';
     }
-    if (/recipient|room member/i.test(detail)) return 'أحد المستلمين غير متاح. راجع قائمة المستلمين.';
+    if (/recipient|room member|room seats/i.test(detail)) return 'أحد المستلمين غير متاح. راجع قائمة المستلمين.';
     return 'تعذر تأكيد الإرسال. تحقق من الاتصال وأعد المحاولة بنفس الهدية والكمية والمستلمين.';
   };
 
