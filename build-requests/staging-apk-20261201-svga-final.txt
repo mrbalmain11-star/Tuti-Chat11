@@ -1,0 +1,1 @@
+Build final SVGA gift integration APK including the distributed player license.
