@@ -12,14 +12,14 @@ export const additionalGameCards = [
   ['fortune-gem', freeGameNames['fortune-gem'], gem],
 ] as const;
 
-const Greedy = lazy(() => import('./greedy-original/Greedy'));
+const TotiFood = lazy(() => import('./toti-food/TotiFood'));
 
 type GameScreenProps = { accountId: string; onClose: () => void };
 type GameModule = { id: string; name: string; icon: string; version: string; enabled: boolean; Screen: ComponentType<GameScreenProps> };
 const embeddedGames: Readonly<Record<string, GameModule>> = {
   'royal-cars': { id: 'royal-cars', name: freeGameNames['royal-cars'], icon: palace, version: '1.0.0', enabled: true, Screen: RoyalCars },
   'fortune-gem': { id: 'fortune-gem', name: freeGameNames['fortune-gem'], icon: gem, version: '1.0.0', enabled: true, Screen: FortuneGem },
-  greedy: { id: 'greedy-original', name: 'عجلة توتي', icon: 'greedy', version: '1.11.0', enabled: true, Screen: Greedy },
+  greedy: { id: 'greedy-original', name: 'توتي للمأكولات', icon: 'greedy', version: '1.13.0', enabled: true, Screen: TotiFood },
 };
 
 export const getEmbeddedGame = (code: string | undefined) => code && Object.hasOwn(embeddedGames, code) ? embeddedGames[code] : undefined;
