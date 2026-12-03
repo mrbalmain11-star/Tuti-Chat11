@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { cinematicVideoForGift, GiftAssetStage } from '../components/GiftAnimationOverlay';
 import { SvgaGiftPlayer } from '../components/SvgaGiftPlayer';
 import { RoomGiftMessage } from '../components/RoomGiftChat';
 import { stagingBackend } from '../services/stagingBackend';
@@ -47,6 +48,7 @@ const resourceRules: Record<Resource, { accept: string; size: number; types: Rec
   animation_url: { accept: '.svga,.mp4,.webm', size: 24, types: { svga: 'application/octet-stream', mp4: 'video/mp4', webm: 'video/webm' } },
   audio_url: { accept: '.mp3,.ogg,.m4a', size: 8, types: { mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4' } },
 };
+const animationSource = (gift: CatalogGift) => gift.animation_url ?? cinematicVideoForGift(gift.id);
 const format = (url: string | null) => url?.match(/\.([a-z0-9]+)(?:[?#]|$)/i)?.[1].toLowerCase() ?? '';
 
 export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
@@ -184,7 +186,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
 
   const visible = gifts.filter(gift => (gift.id.toLowerCase().includes(query.trim().toLowerCase()) || gift.name.includes(query.trim()))
     && (!categoryFilter || gift.category_id === categoryFilter)
-    && (!animation || (format(gift.animation_url) || 'none') === animation)
+    && (!animation || (format(animationSource(gift)) || 'none') === animation)
     && (status === 'archived' ? Boolean(gift.archived_at) : !gift.archived_at &&
       (status === 'all' || gift.is_active === (status === 'active'))));
 
@@ -227,7 +229,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
           {Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label>الندرة<select className={field} value={draft.rarity ?? ''} disabled={!creating && !can('edit')} onChange={event => update('rarity', event.target.value || null)}>
-          {['', 'common','rare','epic','legendary'].map(value => <option key={value} value={value}>{value || 'بدون تحديد'}</option>)}
+          {Array.from(new Set(['', 'common', 'rare', 'epic', 'legendary', 'premium', draft.rarity ?? ''])).map(value => <option key={value} value={value}>{value || 'بدون تحديد'}</option>)}
         </select></label>
         <label>ترتيب الظهور<input type="number" dir="ltr" min={0} max={100000} className={field} value={draft.sort_order ?? ''} disabled={!creating && !can('edit')}
           onChange={event => update('sort_order', event.target.value ? Number(event.target.value) : null)} /></label>
@@ -259,13 +261,13 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
         <div className="min-w-0 break-words">
           <strong>{gift.name}</strong> <bdi>{gift.id}</bdi>
           <p className="text-sm text-[#C5D5CD]">{categories.find(item => item.id === gift.category_id)?.label ?? gift.category_id} · <bdi>{Number(gift.price).toLocaleString('en-US')}</bdi> كوينز · {gift.archived_at ? 'محذوفة' : gift.is_active ? 'مفعّلة' : 'معطّلة'}</p>
-          <p className="text-sm text-[#C5D5CD]">{modes[gift.display_mode]} · {format(gift.animation_url) || 'تأثير التطبيق'} · {gift.sound_enabled ? (gift.audio_url ? 'صوت خارجي' : 'الصوت مفعّل عند توفره') : 'الصوت مكتوم'}</p>
+          <p className="text-sm text-[#C5D5CD]">{modes[gift.display_mode]} · {format(animationSource(gift)) || 'تأثير التطبيق'} · {gift.sound_enabled ? (gift.audio_url ? 'صوت خارجي' : 'الصوت مفعّل عند توفره') : 'الصوت مكتوم'}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {!gift.archived_at && canEdit && <button className={button} type="button" disabled={busy} onClick={() => { setCreating(false); setDraft(gift); }}>تعديل</button>}
         <button className={button} type="button" onClick={() => setPreview({ gift, type: 'chat' })}>معاينة داخل المحادثة</button>
-        {gift.animation_url && <button className={button} type="button" onClick={() => setPreview({ gift, type: 'fullscreen' })}>معاينة التأثير</button>}
+        {animationSource(gift) && <button className={button} type="button" onClick={() => setPreview({ gift, type: 'fullscreen' })}>معاينة كامل الشاشة</button>}
         {(gift.audio_url || format(gift.animation_url) === 'svga') && <button className={button} type="button" onClick={() => setPreview({ gift, type: 'audio' })}>معاينة الصوت</button>}
         {!gift.archived_at && can('archive') && <button className={button} type="button" disabled={busy} onClick={() => void write('archive', gift)}>حذف</button>}
         {gift.archived_at && can('restore') && <button className={button} type="button" disabled={busy} onClick={() => void write('restore', gift)}>استعادة</button>}
@@ -289,8 +291,10 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
             <SvgaGiftPlayer url={preview.gift.animation_url} audioUrl={preview.gift.audio_url ?? undefined}
               soundEnabled={preview.type === 'audio' || preview.gift.sound_enabled}
               onEnd={() => setPreview(null)} onError={() => { setPreview(null); setNotice('تعذّرت معاينة التأثير.'); }} />
-          </div> : ['mp4','webm'].includes(format(preview.gift.animation_url)) ?
-            <video className="max-h-[75vh] max-w-full" src={preview.gift.animation_url ?? undefined} muted autoPlay playsInline controls /> :
+          </div> : ['mp4','webm'].includes(format(animationSource(preview.gift))) ?
+            <video className="max-h-[75vh] max-w-full" src={animationSource(preview.gift) ?? undefined} muted autoPlay playsInline controls /> :
+            ['json','lottie'].includes(format(preview.gift.animation_url)) && preview.gift.animation_url ?
+              <GiftAssetStage url={preview.gift.animation_url} name={preview.gift.name} /> :
             <p>هذه الصيغة غير متاحة في المعاينة الحالية.</p>}
     </div>}
   </section>;

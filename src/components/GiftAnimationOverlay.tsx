@@ -44,7 +44,7 @@ export const SwordArt: React.FC = () => (
   </svg>
 );
 
-const GiftAssetStage: React.FC<{ url: string; name: string }> = ({ url, name }) => {
+export const GiftAssetStage: React.FC<{ url: string; name: string }> = ({ url, name }) => {
   const [failed, setFailed] = useState(false);
   if (failed) return <div className="text-7xl text-amber-200">🎁</div>;
   return (
@@ -56,7 +56,7 @@ const GiftAssetStage: React.FC<{ url: string; name: string }> = ({ url, name }) 
 };
 
 // Original cinematic videos uploaded to the Staging branch. A failed remote load falls back to the existing effect.
-const cinematicVideoForGift = (giftId: string): string | null => {
+export const cinematicVideoForGift = (giftId: string): string | null => {
   // Match immutable server catalog IDs; never activate an animation based on a similar gift name.
   const filename = giftId === 'epic-legendary-dragon'
     ? 'Chinese dragon in water drawing _ Chinese golden fantasy_ Chinese dragon water painting_ Aircraft images(MP4).mp4'
