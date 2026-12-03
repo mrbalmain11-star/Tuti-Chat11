@@ -98,14 +98,17 @@ export interface GiftItem {
   name: string;
   price: number;
   icon: string;
-  category: 'هدية' | 'الأمة' | 'CP' | 'مخصص' | 'حظ' | 'الكل';
+  category: string;
   animationType: 'lion' | 'mosque' | 'sword' | 'samurai' | 'crown' | 'car' | 'diamond' | 'rose';
   rarity: 'legendary' | 'epic' | 'rare' | 'common';
   /** Original animation file URL; optional until the licensed asset is uploaded. */
   assetUrl?: string;
   thumbnailUrl?: string;
+  displayMode?: 'chat' | 'fullscreen' | 'both';
+  soundEnabled?: boolean;
+  audioUrl?: string;
   /** Native animation format, never inferred from gift name or price. */
-  assetFormat?: 'svga' | 'lottie' | 'json';
+  assetFormat?: 'svga' | 'lottie' | 'json' | 'mp4' | 'webm';
 }
 
 export interface ChatMessage {
@@ -124,6 +127,10 @@ export interface ChatMessage {
     giftIcon: string;
     count: number;
     receiverName: string;
+    receiverId?: string;
+    giftId?: string;
+    thumbnailUrl?: string;
+    displayMode?: GiftItem['displayMode'];
   };
 }
 

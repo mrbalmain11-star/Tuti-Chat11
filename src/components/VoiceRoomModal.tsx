@@ -1,3 +1,4 @@
+import { RoomGiftCombos, RoomGiftMessage } from './RoomGiftChat';
 import { RoomPinDialog } from './RoomPinDialog';
 import { LockOpen } from 'lucide-react';
 import { latinDigits } from '../utils/digits';
@@ -1997,7 +1998,9 @@ export const VoiceRoomModal: React.FC = () => {
                             <VipBadge vipLevel={(verifiedSenderBadges[msg.senderId]?.vip ?? 0)} size="xs" className="inline-flex align-middle ml-1" />
                           )}
                         </div>
-                        {msg.bubbleAsset ? (
+                        {msg.giftInfo ? (
+                          <div className="rounded-xl bg-emerald-950/90 px-3 py-1 text-xs text-white"><RoomGiftMessage gift={msg.giftInfo} /></div>
+                        ) : msg.bubbleAsset ? (
                           <div className="relative isolate rounded-2xl bg-[#160d33] px-3 py-2 text-xs leading-relaxed text-white">
                             <img src={msg.bubbleAsset} alt="" aria-hidden="true" loading="lazy"
                               className="pointer-events-none absolute inset-0 -z-10 h-full w-full rounded-2xl object-fill opacity-50" />
@@ -2018,6 +2021,7 @@ export const VoiceRoomModal: React.FC = () => {
                   ))}
 
                 </div>
+                <RoomGiftCombos key={activeRoom.id} messages={currentMessages} />
                 {unreadRoomMessages > 0 && (
                   <button
                     type="button"

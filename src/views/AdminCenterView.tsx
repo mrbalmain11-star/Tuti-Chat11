@@ -1,8 +1,8 @@
-import { AdminSvgaGiftsPanel } from './AdminSvgaGiftsPanel';
+import { AdminGiftManagementPanel } from './AdminGiftManagementPanel';
 import { createPortal } from 'react-dom';
 import { EpicGiftArtwork } from '../components/EpicGiftArtwork';
 import './royal-admin.css';
-import { adminSections } from '../services/adminPermissions';
+import { adminSections, giftPermissions } from '../services/adminPermissions';
 import { AdminAppBansPanel } from './AdminAppBansPanel';
 import React, { useEffect, useState } from 'react';
 import { AdminDecorationsPanel } from './AdminDecorationsPanel';
@@ -35,7 +35,7 @@ const sectionIcons = {
   operations: ScrollText, ids: BadgeCheck, moderation: ShieldCheck, roomAppeals: Gavel,
   customerServiceAppeals: ClipboardCheck, appBans: Ban, agencyActions: Handshake,
   agencyRegistrations: UserPlus, reports: Flag, financeReports: Wallet, agencySupplyRequests: Coins,
-  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, svgaGifts: Gift, giftPrices: Coins, giftGrants: Gift, offers: Sparkles,
+  gamesTreasury: Gamepad2, staff: KeyRound, banners: Image, decorations: Gift, giftManagement: Gift, giftPrices: Coins, giftGrants: Gift, offers: Sparkles,
   dailyRewards: CalendarCheck, testerBadges: Award,
 } satisfies Record<(typeof adminSections)[number]['id'], typeof ShieldCheck>;
 
@@ -205,7 +205,9 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
           {(() => {
             const tiles = adminSections.filter(item => access.role === 'owner' ||
               (!('ownerOnly' in item) && (!('superOnly' in item) || access.role === 'super_admin') &&
-                access.permissions.includes(item.permission)))
+                (item.id === 'giftManagement'
+                  ? giftPermissions.some(permission => access.permissions.includes(permission.permission))
+                  : access.permissions.includes(item.permission))))
               .map(item => ({ ...item, Icon: sectionIcons[item.id] }));
             return <div className="space-y-5">
               {!adminPage || !tiles.some(tile => tile.id === adminPage) ? <>
@@ -249,7 +251,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'appBans' && <AdminAppBansPanel />}
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}
-                {adminPage === 'svgaGifts' && <AdminSvgaGiftsPanel isOwner={access.role === 'owner'} />}
+                {adminPage === 'giftManagement' && <AdminGiftManagementPanel isOwner={access.role === 'owner'} />}
                 {adminPage === 'giftPrices' && <AdminGiftPricesPanel />}
                 {adminPage === 'giftGrants' && <AdminGiftGrantPanel />}
                 {adminPage === 'decorations' && <AdminDecorationsPanel />}

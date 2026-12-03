@@ -7,6 +7,7 @@ type GiftPrice = {
   category_id: string;
   price: number;
   is_active: boolean;
+  archived_at: string | null;
   preview_url: string | null;
   icon: string | null;
 };
@@ -82,8 +83,8 @@ export function AdminGiftPricesPanel() {
         await refresh().catch(() => {});
         setMessage('تغيّر السعر. راجع السعر الحالي قبل التعديل.');
       } else {
-        setMessage(code === 'GIFT_PRICE_LUCK_REQUIRES_FUNDING_VALIDATION'
-          ? 'سعر هدية الحظ النشطة يتطلب التحقق من تمويل المكافآت'
+        setMessage(code === 'GIFT_PRICE_LUCK_LIMIT_EXCEEDED'
+          ? 'يتجاوز هذا السعر حد احتساب نقاط الحظ'
           : 'تعذّر تأكيد تعديل السعر. أعد المحاولة.');
       }
     } finally {
@@ -98,31 +99,32 @@ export function AdminGiftPricesPanel() {
   }
 
   const query = search.trim().toLowerCase();
-  const visible = gifts.filter(gift => (status === 'all' || gift.is_active === (status === 'active'))
+  const visible = gifts.filter(gift => (status === 'all' || (status === 'archived' ? !!gift.archived_at : !gift.archived_at && gift.is_active === (status === 'active')))
     && [gift.id, gift.name, gift.category_id, String(gift.price)].some(value => value?.toLowerCase().includes(query)));
 
-  return <section className="space-y-3">
+  return <section className="space-y-3 rounded-xl bg-[#06281F] p-3 text-white">
     <input aria-label="البحث عن هدية" placeholder="الاسم أو المعرف أو القسم أو السعر" value={search}
-      onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border p-3" />
-    <select aria-label="حالة التفعيل" value={status} onChange={event => setStatus(event.target.value)} className="rounded-xl border p-2">
+      onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border border-[#D4AF37]/60 bg-[#092E25] p-3 text-white" />
+    <select aria-label="حالة التفعيل" value={status} onChange={event => setStatus(event.target.value)} className="rounded-xl border border-[#D4AF37]/60 bg-[#092E25] p-2 text-white">
       <option value="all">جميع الحالات</option>
       <option value="active">مفعّلة</option>
       <option value="inactive">معطّلة</option>
+      <option value="archived">الهدايا المحذوفة</option>
     </select>
     {message && <p role="status">{message}</p>}
-    {selected && <form onSubmit={save} className="space-y-2 rounded-xl border bg-white p-3">
+    {selected && <form onSubmit={save} className="space-y-2 rounded-xl border bg-[#103D30] p-3">
       <p>{selected.name} · الحالي <bdi>{money(selected.price)}</bdi> كوينز</p>
       <label className="block">السعر الجديد
-        <input className="block rounded-xl border p-2" value={price} dir="ltr" inputMode="numeric" disabled={busy}
+        <input className="block rounded-xl border border-[#D4AF37]/60 bg-[#092E25] p-2 text-white" value={price} dir="ltr" inputMode="numeric" disabled={busy}
           onChange={event => setPrice(event.target.value)} />
       </label>
       <button className="rounded-xl bg-amber-700 px-4 py-2 text-white" disabled={busy}>حفظ التعديل</button>
       <button className="px-4 py-2" type="button" disabled={busy} onClick={() => setSelected(null)}>إلغاء</button>
     </form>}
-    {visible.map(gift => <article key={gift.id} className="flex items-center gap-3 rounded-xl border bg-white p-3">
+    {visible.map(gift => <article key={gift.id} className="flex items-center gap-3 rounded-xl border bg-[#103D30] p-3">
       {gift.preview_url && <img src={gift.preview_url} alt="" loading="lazy" className="size-12 object-contain" />}
       <div className="min-w-0 flex-1 break-words">
-        <p>{gift.name}</p><p className="text-sm"><bdi>{gift.id}</bdi> · {gift.category_id} · {gift.is_active ? 'مفعّلة' : 'معطّلة'}</p>
+        <p>{gift.name}</p><p className="text-sm"><bdi>{gift.id}</bdi> · {gift.category_id} · {gift.archived_at ? 'محذوفة' : gift.is_active ? 'مفعّلة' : 'معطّلة'}</p>
         <p><bdi>{money(gift.price)}</bdi> كوينز</p>
       </div>
       <button className="rounded-xl border px-2 py-1" type="button" disabled={busy} onClick={() => edit(gift)}>تعديل السعر</button>

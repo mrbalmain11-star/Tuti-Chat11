@@ -103,7 +103,8 @@ export const GiftAnimationOverlay: React.FC = () => {
     const name = activeGiftAnimation.gift.name;
     const isEpic = getEpicStyle(name) !== null && activeGiftAnimation.gift.price >= 10000;
     const hasOriginalJson = activeGiftAnimation.gift.assetFormat === 'json' && !!activeGiftAnimation.gift.assetUrl;
-    const hasCinematic = !!cinematicVideoForGift(activeGiftAnimation.gift.id);
+    const hasCinematic = !!cinematicVideoForGift(activeGiftAnimation.gift.id) ||
+      ['mp4', 'webm'].includes(activeGiftAnimation.gift.assetFormat ?? '');
     const timer = window.setTimeout(clearGiftAnimation, hasCinematic ? 17000 : (isEpic || hasOriginalJson) ? 7000 : 3500);
     return () => window.clearTimeout(timer);
   }, [activeGiftAnimation, clearGiftAnimation]);
@@ -113,10 +114,10 @@ export const GiftAnimationOverlay: React.FC = () => {
   if (gift.assetFormat === 'svga' && gift.assetUrl) {
     return <div className="fixed inset-0 z-[80] pointer-events-none" role="status"
       aria-label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`}>
-      <SvgaGiftPlayer key={svgaKey.current.key} url={gift.assetUrl} onEnd={clearGiftAnimation} onError={clearGiftAnimation} />
+      <SvgaGiftPlayer key={svgaKey.current.key} url={gift.assetUrl} audioUrl={gift.audioUrl} soundEnabled={gift.soundEnabled !== false && !activeGiftAnimation.muteSound} onEnd={clearGiftAnimation} onError={clearGiftAnimation} />
     </div>;
   }
-  const cinematicUrl = cinematicVideoForGift(gift.id);
+  const cinematicUrl = gift.assetFormat === 'mp4' || gift.assetFormat === 'webm' ? gift.assetUrl : cinematicVideoForGift(gift.id);
   if (cinematicUrl && !cinematicFailed) return <CinematicGiftVideo src={cinematicUrl} label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`} onDone={clearGiftAnimation} onFailure={() => setCinematicFailed(true)} />;
   const epic = gift.price >= 10000 ? getEpicStyle(gift.name) : null;
   const style = epic ? epicStyles[epic] : null;

@@ -18,7 +18,7 @@ export const adminSections = [
   { id: 'gamesTreasury', label: 'إدارة الألعاب', permission: 'games.manage' },
   { id: 'staff', label: 'الصلاحيات', permission: 'staff.manage', ownerOnly: true },
   { id: 'banners', label: 'البنرات', permission: 'banners.manage' },
-  { id: 'svgaGifts', label: 'هدايا SVGA', permission: 'catalog.manage' },
+  { id: 'giftManagement', label: 'إدارة الهدايا', permission: 'gifts.edit' },
   { id: 'giftPrices', label: 'إدارة أسعار الهدايا', permission: 'gift_prices.manage' },
   { id: 'giftGrants', label: 'منح الهدايا', permission: 'gift_grants.manage' },
   { id: 'decorations', label: 'إدارة الزينة والمتجر', permission: 'catalog.manage' },
@@ -26,6 +26,19 @@ export const adminSections = [
   { id: 'dailyRewards', label: 'المكافآت اليومية', permission: 'daily_rewards.read' },
   { id: 'testerBadges', label: 'شارات المختبرين', permission: 'tester_badges.manage' },
 ] as const;
+
+export const giftPermissions = [
+  { id: 'giftAdd', label: 'إضافة الهدايا', permission: 'gifts.add' },
+  { id: 'giftEdit', label: 'تعديل الهدايا', permission: 'gifts.edit' },
+  { id: 'giftArchive', label: 'حذف الهدايا', permission: 'gifts.archive' },
+  { id: 'giftRestore', label: 'استعادة الهدايا', permission: 'gifts.restore' },
+  { id: 'giftEffects', label: 'إدارة تأثيرات الهدايا', permission: 'gifts.effects' },
+  { id: 'giftAudio', label: 'إدارة أصوات الهدايا', permission: 'gifts.audio' },
+  { id: 'giftCategories', label: 'إدارة أقسام الهدايا', permission: 'gifts.categories' },
+  { id: 'giftAudit', label: 'عرض سجل تعديلات الهدايا', permission: 'gifts.audit' },
+] as const;
+
+export const staffPermissions = [...adminSections.filter(item => item.id !== 'giftManagement'), ...giftPermissions];
 
 export const staffRoles = {
   admin: 'أدمن',
@@ -35,7 +48,7 @@ export const staffRoles = {
 export type StaffRole = keyof typeof staffRoles;
 export type AdminSection = typeof adminSections[number];
 
-export function canAssignSection(role: StaffRole, section: AdminSection) {
+export function canAssignSection(role: StaffRole, section: AdminSection | typeof giftPermissions[number]) {
   if ('ownerOnly' in section) return false;
   if ('superOnly' in section) return role === 'super_admin';
   return role !== 'customer_service' || section.id === 'customerServiceAppeals';

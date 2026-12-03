@@ -1,4 +1,4 @@
-import { giftMedia } from '../services/giftMedia';
+import { giftMedia, giftPresentation } from '../services/giftMedia';
 import { giftCategory } from '../services/giftCategory';
 import { RoomPinDialog } from '../components/RoomPinDialog';
 import type { RankingPeriod } from '../services/liveRankings';
@@ -35,6 +35,7 @@ interface GiftAnimationPayload {
   count: number;
   senderAvatar?: string;
   receiverAvatar?: string;
+  muteSound?: boolean;
 }
 
 interface AppContextType {
@@ -696,19 +697,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const refreshGifts = async () => {
       const request = ++sequence;
       try {
-        const { data, error } = await client.from('gift_catalog')
-          .select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order')
-          .eq('is_active', true).order('sort_order', { nullsFirst: true }).order('price', { ascending: true });
-        if (error) throw error;
+        const [catalog, categoryResponse] = await Promise.all([client.from('gift_catalog')
+          .select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order,display_mode,sound_enabled,audio_url')
+          .eq('is_active', true).order('sort_order', { nullsFirst: true }).order('price', { ascending: true }),
+          client.from('gift_categories').select('id,label,sort_order').eq('enabled', true).order('sort_order'),
+        ]);
+        if (catalog.error) throw catalog.error;
+        const labels = new Map((categoryResponse.data ?? []).map(category => [category.id, category.label]));
         const allowedAnimation = new Set<GiftItem['animationType']>([
           'lion', 'mosque', 'sword', 'samurai', 'crown', 'car', 'diamond', 'rose',
         ]);
-        const gifts = (data ?? []).map(g => ({
+        const gifts = (catalog.data ?? []).map(g => ({
           id: String(g.id), name: String(g.name), price: Number(g.price),
           icon: String(g.icon),
           // Keep animation assets optional: existing gifts continue using their current renderer.
           ...giftMedia(g.preview_url, g.animation_url),
-          category: giftCategory(g.category_id),
+          ...giftPresentation(g),
+          category: labels.get(g.category_id) ?? giftCategory(g.category_id),
           animationType: (allowedAnimation.has(g.animation_type as GiftItem['animationType'])
             ? g.animation_type : 'rose') as GiftItem['animationType'],
           rarity: (['legendary','epic','rare','common'].includes(g.rarity ?? '')
@@ -726,6 +731,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const channel = client.channel('staging-gift-catalog')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gift_catalog' }, () => {
         void refreshGifts();
+      }).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'gift_catalog_revision' }, () => {
+        void refreshGifts();
       }).subscribe();
     return () => {
       active = false;
@@ -738,6 +745,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // gift event. Senders use their immediate confirmed RPC result above, so they
   // ignore their own Realtime row to avoid playing the same effect twice.
   const receivedRoomGiftIds = useRef(new Set<string>());
+  const roomGiftAudioKeys = useRef(new Set<string>());
+  const rememberGiftEvent = (ids: Set<string>, id: string) => {
+    if (ids.has(id)) return false;
+    ids.add(id);
+    if (ids.size > 500) {
+      for (const previous of ids) {
+        if (ids.size <= 250) break;
+        ids.delete(previous);
+      }
+    }
+    return true;
+  };
   useEffect(() => {
     const client = stagingBackend;
     const roomId = activeRoom?.id;
@@ -751,14 +770,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const quantity = Number(row.quantity);
       if (!eventId || !senderId || !recipientId || !giftId || row.room_id !== roomId ||
           senderId === currentUser.id || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 777 ||
-          receivedRoomGiftIds.current.has(eventId)) return;
-      receivedRoomGiftIds.current.add(eventId);
-      if (receivedRoomGiftIds.current.size > 500) receivedRoomGiftIds.current = new Set([...receivedRoomGiftIds.current].slice(-250));
+          !rememberGiftEvent(receivedRoomGiftIds.current, eventId)) return;
       try {
         const [giftResult, profileResult] = await Promise.all([
           realGifts.some(item => item.id === giftId)
             ? Promise.resolve({ data: null, error: null })
-            : client.from('gift_catalog').select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order').eq('id', giftId).maybeSingle(),
+            : client.from('gift_catalog').select('id,name,price,icon,category_id,animation_type,rarity,preview_url,animation_url,sort_order,display_mode,sound_enabled,audio_url').eq('id', giftId).maybeSingle(),
           client.from('profiles').select('id,display_name,avatar_url').in('id', [senderId, recipientId]),
         ]);
         if (!active) return;
@@ -768,6 +785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id: String(serverGift.id), name: String(serverGift.name), price: Number(serverGift.price),
           icon: String(serverGift.icon),
           ...giftMedia(serverGift.preview_url, serverGift.animation_url),
+          ...giftPresentation(serverGift),
           category: giftCategory(serverGift.category_id),
           animationType: (['lion', 'mosque', 'sword', 'samurai', 'crown', 'car', 'diamond', 'rose'].includes(String(serverGift.animation_type))
             ? serverGift.animation_type : 'rose') as GiftItem['animationType'],
@@ -777,7 +795,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const profiles = profileResult.data ?? [];
         const sender = profiles.find(profile => profile.id === senderId);
         const receiver = profiles.find(profile => profile.id === recipientId);
-        if (!catalogGift || !sender?.display_name || !receiver?.display_name) return;
+        const confirmedMode = (row.chat_presentation as { displayMode?: string } | null)?.displayMode;
+        if (!catalogGift || (confirmedMode ?? catalogGift.displayMode) === 'chat' || !sender?.display_name || !receiver?.display_name) return;
         const publicAvatar = (path: string | null) => path && /^https?:\/\//i.test(path)
           ? path : path ? client.storage.from('profile-avatars').getPublicUrl(path).data.publicUrl : undefined;
         const animation: GiftAnimationPayload = {
@@ -787,6 +806,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           count: quantity,
           senderAvatar: publicAvatar(sender.avatar_url),
           receiverAvatar: publicAvatar(receiver.avatar_url),
+          // Group child events share the originating transaction's timestamp.
+          muteSound: typeof row.created_at === 'string' && !rememberGiftEvent(roomGiftAudioKeys.current,
+            JSON.stringify([roomId, senderId, giftId, row.created_at])),
         };
         if (activeGiftAnimationRef.current) {
           if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(animation);
@@ -1285,6 +1307,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     const channel = client.channel('room-messages-' + roomId)
       .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'gift_events', filter: 'room_id=eq.' + roomId,
+      }, () => { void refresh(); })
+      .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
         table: 'room_messages',
@@ -1307,6 +1332,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const refreshAfterSend = (event: Event) => {
       if ((event as CustomEvent<string>).detail === roomId) void refresh();
     };
+    window.addEventListener('totichat:room-gift-confirmed', refreshAfterSend);
     window.addEventListener('totichat:room-message-sent', refreshAfterSend);
     window.addEventListener('totichat:room-message-refresh', refreshAfterSend);
     window.addEventListener('focus', refreshOnForeground);
@@ -1315,6 +1341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
       stopRecovery();
+      window.removeEventListener('totichat:room-gift-confirmed', refreshAfterSend);
       window.removeEventListener('totichat:room-message-sent', refreshAfterSend);
       window.removeEventListener('totichat:room-message-refresh', refreshAfterSend);
       window.removeEventListener('focus', refreshOnForeground);
@@ -2109,11 +2136,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Refresh room trophy totals only after the server confirms the gift event.
       window.dispatchEvent(new CustomEvent('totichat:room-gift-confirmed', { detail: activeRoom.id }));
       const confirmedAnimation: GiftAnimationPayload = { gift, sender: currentUser.name, receiver: receiver.name, count, senderAvatar: currentUser.avatar, receiverAvatar: receiver.avatar };
-      if (activeGiftAnimationRef.current) {
-        if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(confirmedAnimation);
-      } else {
-        activeGiftAnimationRef.current = confirmedAnimation;
-        setActiveGiftAnimation(confirmedAnimation);
+      if (rememberGiftEvent(receivedRoomGiftIds.current, String(data.id)) && gift.displayMode !== 'chat') {
+        if (activeGiftAnimationRef.current) {
+          if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(confirmedAnimation);
+        } else {
+          activeGiftAnimationRef.current = confirmedAnimation;
+          setActiveGiftAnimation(confirmedAnimation);
+        }
       }
       refreshGiftBalances(stagingBackend);
       return true;
@@ -2160,7 +2189,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('Group gift recipient confirmation mismatch');
       }
 
-      for (const receiver of receivers) {
+      const firstGroupConfirmation = rememberGiftEvent(receivedRoomGiftIds.current, `batch:${data.id}`);
+      for (const [index, receiver] of receivers.entries()) {
+        if (!firstGroupConfirmation || gift.displayMode === 'chat') break;
         const animation: GiftAnimationPayload = {
           gift,
           sender: currentUser.name,
@@ -2168,6 +2199,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           count,
           senderAvatar: currentUser.avatar,
           receiverAvatar: receiver.avatar,
+          muteSound: index > 0,
         };
         if (activeGiftAnimationRef.current) {
           if (pendingGiftAnimations.current.length < 24) pendingGiftAnimations.current.push(animation);

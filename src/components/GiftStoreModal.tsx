@@ -1,7 +1,7 @@
-import { SvgaGiftPlayer } from './SvgaGiftPlayer';
+import { isGiftSoundMuted, setGiftSoundMuted, SvgaGiftPlayer } from './SvgaGiftPlayer';
 import React, { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Check, ChevronDown, Crown, Gift, Plus } from 'lucide-react';
+import { Check, ChevronDown, Crown, Gift, Plus, Volume2, VolumeX } from 'lucide-react';
 import './royal-gifts.css';
 import { useApp } from '../context/AppContext';
 import { EpicGiftArtwork } from './EpicGiftArtwork';
@@ -32,9 +32,18 @@ export const GiftStoreModal: React.FC = () => {
 
   const [preview, setPreview] = useState<{ url: string; failed: boolean } | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>('هدية');
-  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; price: number } | null>(null);
+  const [soundMuted, setSoundMuted] = useState(isGiftSoundMuted);
+  const categories = [...new Set(['هدية','الأمة','مخصص','حظ','CP', ...gifts.map(gift => gift.category)])];
   const filteredGifts = gifts.filter(g => g.category === activeCategory);
-  const selectedGift = filteredGifts.find(g => g.id === selectedGiftId) ?? filteredGifts[0] ?? null;
+  const firstGift = filteredGifts[0];
+  const selectedGift = selection ? filteredGifts.find(g => g.id === selection.id) ?? null : null;
+  useEffect(() => {
+    if (openGiftStore && !selection && firstGift) {
+      setSelection({ id: firstGift.id, price: firstGift.price });
+    }
+  }, [firstGift, openGiftStore, selection]);
+  const quoteChanged = selection != null && selectedGift != null && selection.price !== selectedGift.price;
   const [selectedCount, setSelectedCount] = useState<number>(1);
   const [receiverId, setReceiverId] = useState<string>();
   const [sendToAll, setSendToAll] = useState(false);
@@ -129,6 +138,11 @@ export const GiftStoreModal: React.FC = () => {
       window.alert('لا توجد هدية أو مستلم متاح. حاول مجدداً بعد تحميل البيانات.');
       return;
     }
+    if (quoteChanged) {
+      setSelection({ id: selectedGift.id, price: selectedGift.price });
+      window.alert('تغيّر سعر الهدية. راجع السعر المحدّث ثم اضغط إرسال للتأكيد.');
+      return;
+    }
     if (!Number.isSafeInteger(totalCost) || totalCost <= 0) {
       window.alert('مبلغ الهدية غير صالح.');
       return;
@@ -186,8 +200,8 @@ export const GiftStoreModal: React.FC = () => {
         <h2><Gift size={16} aria-hidden="true"/> إرسال الهدايا</h2>
       </header>
       <div className="royal-gift-tabs" aria-label="أقسام الهدايا">
-        {['هدية','الأمة','مخصص','حظ','CP'].map(category=><button type="button" key={category}
-          disabled={sending} aria-pressed={activeCategory===category} onClick={()=>{setActiveCategory(category);setSelectedGiftId(null);}}>{category}</button>)}
+        {categories.map(category=><button type="button" key={category}
+          disabled={sending} aria-pressed={activeCategory===category} onClick={()=>{setActiveCategory(category);setSelection(null);}}>{category}</button>)}
       </div>
       {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs">
         <summary>قواعد هدايا الحظ</summary>
@@ -220,7 +234,7 @@ export const GiftStoreModal: React.FC = () => {
           const epicKind = gift.id==='epic-imperial-falcon'?'falcon':gift.id==='epic-royal-throne'?'throne':
             gift.id==='epic-legendary-dragon'?'dragon':gift.id==='epic-royal-jet'?'jet':gift.id==='epic-royal-lovers-heart'?'heart':null;
           return <button type="button" className="royal-gift-card" aria-pressed={selected} key={gift.id} disabled={sending}
-            onClick={()=>setSelectedGiftId(gift.id)}>
+            onClick={()=>setSelection({ id: gift.id, price: gift.price })}>
             {selected&&<Check className="royal-gift-check" size={15} aria-hidden="true"/>}
             <span className="royal-gift-art" aria-hidden="true">{gift.thumbnailUrl?<img src={gift.thumbnailUrl} alt="" loading="lazy" decoding="async"/>:
               gift.id==='epic-zulfiqar'?<SwordArt/>:epicKind?<EpicGiftArtwork kind={epicKind}/>:gift.icon}</span>
@@ -231,11 +245,16 @@ export const GiftStoreModal: React.FC = () => {
       <footer className="royal-gift-footer">
         <div className="royal-gift-totals"><span>الرصيد <bdi>{currentUser.coins.toLocaleString('en-US')}</bdi></span>
           <span>الإجمالي <bdi>{totalCost.toLocaleString('en-US')}</bdi></span>
+          {quoteChanged && <span role="status">تغيّر سعر الهدية. راجع الإجمالي المحدّث.</span>}
           {totalCost>0&&!hasEnoughCoins&&<span role="status">الرصيد غير كافٍ</span>}</div>
         <div className="royal-gift-send">
           {selectedGift?.assetFormat === 'svga' && selectedGift.assetUrl && <button type="button" disabled={sending}
             onClick={() => setPreview({ url: selectedGift.assetUrl!, failed: false })}>معاينة</button>}
 
+          <button type="button" aria-label="كتم صوت الهدايا" aria-pressed={soundMuted} onClick={() => {
+            setGiftSoundMuted(!soundMuted);
+            setSoundMuted(!soundMuted);
+          }}>{soundMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
           <button type="button" disabled={sending} onClick={()=>{setOpenGiftStore(false);setOpenRechargeModal(true);}}><Plus size={14}/> شحن</button>
           <select aria-label="كمية الهدية" value={selectedCount} disabled={sending} onChange={event=>setSelectedCount(Number(event.target.value))}>
             {giftCounts.map(count=><option key={count} value={count}>×{count}</option>)}

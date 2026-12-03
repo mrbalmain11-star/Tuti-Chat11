@@ -1,6 +1,6 @@
 import { integerDigits } from '../utils/digits';
 import { useState } from 'react';
-import { adminSections, canAssignSection, staffRoles, type StaffRole } from '../services/adminPermissions';
+import { staffPermissions, canAssignSection, staffRoles, type StaffRole } from '../services/adminPermissions';
 import { findAdminIdentity, type AdminIdentity } from '../services/adminIdentity';
 import { imageUrl } from '../services/imageUrl';
 import { stagingBackend } from '../services/stagingBackend';
@@ -31,7 +31,7 @@ export function AdminStaffPanel() {
         setPerson(account);
         const nextRole = data.role === 'super_admin' || data.role === 'customer_service' ? data.role : 'admin';
         setRole(nextRole);
-        setPermissions(adminSections.filter(item => canAssignSection(nextRole, item) && data.permissions.includes(item.permission)).map(item => item.permission));
+        setPermissions(staffPermissions.filter(item => canAssignSection(nextRole, item) && data.permissions.includes(item.permission)).map(item => item.permission));
       } else setMessage('تم حفظ الرتبة والصلاحيات');
     } catch (error) {
       const detail = (error as { message?: string }).message;
@@ -60,14 +60,14 @@ export function AdminStaffPanel() {
           onChange={event => {
             const next = event.target.value as StaffRole;
             setRole(next);
-            setPermissions(old => old.filter(key => adminSections.some(item => item.permission === key && canAssignSection(next, item))));
+            setPermissions(old => old.filter(key => staffPermissions.some(item => item.permission === key && canAssignSection(next, item))));
           }}>
           {Object.entries(staffRoles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>
       <fieldset disabled={busy} className="space-y-2">
         <legend className="mb-2 font-black">الصلاحيات</legend>
-        {adminSections.map(item => {
+        {staffPermissions.map(item => {
           const allowed = canAssignSection(role, item);
           const checked = permissions.includes(item.permission);
           return <label key={item.id} className="flex items-center gap-3 rounded-xl border p-3 text-sm">

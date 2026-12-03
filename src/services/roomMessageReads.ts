@@ -2,6 +2,7 @@ import { getStorageAsset } from '../data/storageItems';
 import { stagingBackend } from './stagingBackend';
 import type { ChatMessage } from '../types';
 import { imageUrl } from './imageUrl';
+import { giftMedia, giftPresentation } from './giftMedia';
 import { fetchRoomVisualMembers } from './roomVisualMembers';
 
 type MessageRow = {
@@ -21,10 +22,14 @@ export async function fetchRealRoomMessages(roomId: string, since?: string): Pro
     .select('id,sender_id,body,created_at,decoration_bubble_url')
     .eq('room_id', roomId);
   if (since) query = query.gte('created_at', since);
-  const { data, error } = await query
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(100);
+  const giftQuery = stagingBackend.from('gift_events')
+    .select('id,sender_id,recipient_id,gift_id,quantity,created_at,chat_presentation')
+    .eq('room_id', roomId).not('chat_presentation', 'is', null);
+  const [{ data, error }, giftResult] = await Promise.all([
+    query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100),
+    giftQuery.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
+  ]);
+  if (giftResult.error) console.error('Room gift history unavailable:', giftResult.error);
   if (error) throw error;
   const seenMessageIds = new Set<string>();
   const rows = ((data ?? []) as MessageRow[]).filter(row => {
@@ -51,7 +56,7 @@ export async function fetchRealRoomMessages(roomId: string, since?: string): Pro
   } catch (error) {
     console.warn('Room VIP roster unavailable; using regular chat bubbles:', error);
   }
-  return rows.reverse().map(row => ({
+  const messages: ChatMessage[] = rows.map(row => ({
     id: String(row.id),
     senderId: row.sender_id,
     senderName: names.get(row.sender_id)?.display_name ?? '',
@@ -61,4 +66,29 @@ export async function fetchRealRoomMessages(roomId: string, since?: string): Pro
     bubbleAsset: getStorageAsset('', row.decoration_bubble_url ?? null),
     timestamp: row.created_at,
   }));
+  for (const row of giftResult.data ?? []) {
+    const presentation = row.chat_presentation;
+    if (!presentation?.giftName || !presentation.senderName || !presentation.receiverName) continue;
+    messages.push({
+      id: `gift:${row.id}`,
+      senderId: row.sender_id,
+      senderName: presentation.senderName,
+      senderAvatar: imageUrl(presentation.senderAvatar),
+      timestamp: row.created_at,
+      text: '',
+      isGiftNotice: true,
+      giftInfo: {
+        giftName: presentation.giftName,
+        giftIcon: presentation.giftIcon,
+        count: Number(row.quantity),
+        receiverName: presentation.receiverName,
+        receiverId: row.recipient_id,
+        giftId: row.gift_id,
+        thumbnailUrl: giftMedia(presentation.thumbnailUrl, null).thumbnailUrl,
+        displayMode: giftPresentation({ display_mode: presentation.displayMode }).displayMode,
+      },
+    });
+  }
+  return messages.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) ||
+    a.id.localeCompare(b.id, 'en', { numeric: true })).slice(-100);
 }

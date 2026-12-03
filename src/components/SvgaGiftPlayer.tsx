@@ -57,6 +57,23 @@ function loadAsset(url: string): Promise<Blob> {
   return request;
 }
 
+const giftSoundMuteKey = 'totichat:gift-sound-muted';
+
+export function isGiftSoundMuted(): boolean {
+  try {
+    return localStorage.getItem(giftSoundMuteKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setGiftSoundMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(giftSoundMuteKey, String(muted));
+  } catch { /* Storage may be unavailable in a preview. */ }
+  window.dispatchEvent(new CustomEvent<boolean>(giftSoundMuteKey, { detail: muted }));
+}
+
 type Movie = Awaited<ReturnType<Parser['load']>>;
 
 function pngSize(base64: string) {
@@ -102,8 +119,10 @@ async function prepareVisualLayers(movie: Movie, bitmaps: ImageBitmap[], cancell
   }
 }
 
-export function SvgaGiftPlayer({ url, onEnd, onError }: {
+export function SvgaGiftPlayer({ url, audioUrl, soundEnabled = false, onEnd, onError }: {
   url: string;
+  audioUrl?: string;
+  soundEnabled?: boolean;
   onEnd: () => void;
   onError: () => void;
 }) {
@@ -118,6 +137,12 @@ export function SvgaGiftPlayer({ url, onEnd, onError }: {
     let parser: Parser | undefined;
     let player: Player | undefined;
     let objectUrl: string | undefined;
+    let embeddedAudioUrl: string | undefined;
+    let audio: HTMLAudioElement | undefined;
+    const mute = (event: Event) => {
+      if ((event as CustomEvent<boolean>).detail) audio?.pause();
+    };
+    window.addEventListener(giftSoundMuteKey, mute);
     let mounting = false;
     const bitmaps: ImageBitmap[] = [];
     const finish = (error: boolean) => {
@@ -131,6 +156,13 @@ export function SvgaGiftPlayer({ url, onEnd, onError }: {
       if (!active) return;
       active = false;
       window.clearTimeout(timer);
+      window.removeEventListener(giftSoundMuteKey, mute);
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      if (embeddedAudioUrl) URL.revokeObjectURL(embeddedAudioUrl);
       parser?.destroy();
       if (!mounting) player?.destroy();
       for (const bitmap of bitmaps) bitmap.close();
@@ -140,11 +172,32 @@ export function SvgaGiftPlayer({ url, onEnd, onError }: {
       const [asset, svga] = await Promise.all([loadAsset(url), import('svga')]);
       if (!active) return;
       objectUrl = URL.createObjectURL(asset);
-      // SVGA stores embedded MP3 tracks alongside images. Decode visual layers
-      // only so a gift never opens an audio stream in the room.
       parser = new svga.Parser({ isDisableImageBitmapShim: true });
       const movie = await parser.load(objectUrl);
       if (!active) return;
+      if (soundEnabled && !isGiftSoundMuted()) {
+        // The original TotiChat library stores one MP3 per voiced gift in
+        // the image map. Its cue begins at frame zero.
+        try {
+          if (!audioUrl) {
+            const mp3 = Object.entries(movie.images).find(([key, value]) =>
+              key.startsWith('audio_') && typeof value === 'string' &&
+              value.startsWith('SUQz') && value.length <= 2 * 1024 * 1024)?.[1];
+            if (typeof mp3 === 'string') {
+              const bytes = Uint8Array.from(atob(mp3), character => character.charCodeAt(0));
+              embeddedAudioUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+            }
+          }
+          const source = audioUrl && /^https:\/\//i.test(audioUrl) ? audioUrl : embeddedAudioUrl;
+          if (source) {
+            audio = new Audio(source);
+            audio.volume = 0.25;
+            audio.preload = 'auto';
+          }
+        } catch {
+          // Media failures must leave the original animation playable.
+        }
+      }
       await prepareVisualLayers(movie, bitmaps, () => !active);
       if (!active) return;
       player = new svga.Player({ container: element, loop: 1, isCacheFrames: false });
@@ -158,9 +211,10 @@ export function SvgaGiftPlayer({ url, onEnd, onError }: {
       if (!active) return;
       player.onEnd = () => finish(false);
       player.start();
+      if (audio && !isGiftSoundMuted()) void audio.play().catch(() => {});
     })().catch(() => finish(true));
     return cleanup;
-  }, [url]);
+  }, [url, audioUrl, soundEnabled]);
 
   return <canvas ref={canvas} aria-hidden="true" className="block h-full w-full object-contain" />;
 }
