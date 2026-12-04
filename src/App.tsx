@@ -35,6 +35,7 @@ import { InternalProfileModal } from './components/InternalProfileModal';
 import { WealthLeaderboardModal } from './components/WealthLeaderboardModal';
 import { InviteModal } from './components/InviteModal';
 import { AuthScreen } from './components/AuthScreen';
+import { StartupLoading } from './components/StartupLoading';
 import { GoogleEmailOtpScreen } from './components/GoogleEmailOtpScreen';
 import { CompleteAccountScreen } from './components/CompleteAccountScreen';
 import { stagingBackend } from './services/stagingBackend';
@@ -149,11 +150,16 @@ const AppContent: React.FC = () => {
     let active = true;
     const checkProfile = async () => {
       try {
-        const { data: { user }, error: userError } = await stagingBackend!.auth.getUser();
-        if (userError || !user) throw userError ?? new Error('No session');
-        const { data, error } = await stagingBackend!.from('profiles').select('onboarding_completed').eq('id',user.id).maybeSingle();
-        if (error) throw error;
-        if (active) setOnboardingState(data?.onboarding_completed === true ? 'complete' : 'required');
+        const completed = await withSessionDeadline(async signal => {
+          const { data: { user }, error: userError } = await stagingBackend!.auth.getUser();
+          if (userError || !user) throw userError ?? new Error('No session');
+          if (signal.aborted || !active) throw new Error('Account check canceled');
+          const { data, error } = await stagingBackend!.from('profiles').select('onboarding_completed').eq('id',user.id).maybeSingle().abortSignal(signal);
+          if (error) throw error;
+          if (!data) throw new Error('Account profile unavailable');
+          return data.onboarding_completed === true;
+        });
+        if (active) setOnboardingState(completed ? 'complete' : 'required');
       } catch (error) {
         console.error('Account completion check failed:', error);
         if (active) setOnboardingState('error');
@@ -385,10 +391,17 @@ const AppContent: React.FC = () => {
     );
   }
 
+  // The same mounted loading view spans both phases, without exposing intermediate steps.
+  const startupChecking = GOOGLE_EMAIL_OTP_ENFORCED && otpState === 'checking' ||
+    (!GOOGLE_EMAIL_OTP_ENFORCED || otpState === 'verified') && onboardingState === 'checking';
+  if (startupChecking) return <StartupLoading
+    onRetry={() => {
+      if (GOOGLE_EMAIL_OTP_ENFORCED && otpState === 'checking') setOtpRetry(value => value + 1);
+      else setOnboardingRetry(value => value + 1);
+    }}
+    onSignOut={() => { void stagingBackend?.auth.signOut(); }} />;
+
   if (GOOGLE_EMAIL_OTP_ENFORCED && otpState !== 'verified') {
-    if (otpState === 'checking') {
-      return <div dir="rtl" className="flex min-h-screen items-center justify-center bg-[#001d18] text-amber-300 font-['Cairo',sans-serif]">جارٍ فحص أمان الجلسة...</div>;
-    }
     if (otpState === 'error') return (
       <div dir="rtl" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#001d18] px-6 text-center text-white">
         <p className="text-lg font-bold">تعذر فحص التحقق الأمني</p>
@@ -412,7 +425,6 @@ const AppContent: React.FC = () => {
       <button type="button" onClick={() => { setOnboardingState('checking'); setOnboardingRetry(value => value + 1); }} className="rounded-xl bg-emerald-600 px-6 py-3 font-bold">إعادة المحاولة</button>
     </div>
   );
-  if (onboardingState === 'checking') return <div dir="rtl" className="flex min-h-screen items-center justify-center bg-[#001d18] text-amber-300">جارٍ تحميل معلومات الحساب...</div>;
   if (onboardingState === 'required') return <CompleteAccountScreen onComplete={() => setOnboardingState('complete')} />;
 
   return (
