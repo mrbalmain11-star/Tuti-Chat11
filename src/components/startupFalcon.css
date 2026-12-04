@@ -1,0 +1,11 @@
+/* Startup animation is visual only and never delays the authentication flow. */
+.tc-startup-falcon{position:relative;width:min(75vw,260px);height:180px;display:grid;place-items:center;pointer-events:none}
+.tc-startup-falcon-glow{position:absolute;inset:25% 13%;border-radius:50%;background:radial-gradient(ellipse,#e6bd4930,transparent 70%);filter:blur(13px)}
+.tc-startup-falcon-art{position:relative;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 3px 6px #010e09a0) drop-shadow(0 0 7px #e6b84b50);animation:tcFalconArrive 950ms cubic-bezier(.2,.65,.25,1) both,tcFalconHover 2600ms ease-in-out 950ms infinite}
+.tc-falcon-wing{transform-box:view-box;animation:tcFalconWing 1250ms ease-in-out infinite alternate}
+.tc-falcon-wing-left{transform-origin:48% 54%}
+.tc-falcon-wing-right{transform-origin:52% 54%}
+@keyframes tcFalconArrive{from{opacity:0;transform:translate(-32vw,35px) scale(.55)}to{opacity:1;transform:translate(0,0) scale(1)}}
+@keyframes tcFalconHover{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes tcFalconWing{0%{transform:scaleY(.92)}100%{transform:scaleY(.52)}}
+@media(prefers-reduced-motion:reduce){.tc-startup-falcon-art,.tc-falcon-wing{animation:none;transform:none}}

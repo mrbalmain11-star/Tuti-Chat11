@@ -1,0 +1,35 @@
+/* Independent CP-only animation. All rotations are in the screen plane, never mirrored. */
+.tc-cp-flight{position:fixed;inset:0;z-index:80;pointer-events:none;overflow:hidden;direction:ltr;isolation:isolate}
+.tc-cp-lift{position:absolute;left:50%;top:100%;width:clamp(104px,42vw,210px);aspect-ratio:1;transform:translate(-50%,-50%);opacity:0;will-change:top,transform,opacity}
+.tc-cp-orbit,.tc-cp-radius,.tc-cp-upright{position:absolute;inset:0;transform-origin:center}
+.tc-cp-upright img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 9px #f5b841aa);user-select:none}
+.tc-cp-vortex{position:absolute;inset:-7%;border-radius:50%;opacity:0;background:conic-gradient(from 10deg,transparent 0deg,#ffdc8066 25deg,transparent 72deg,transparent 155deg,#ef82c777 185deg,transparent 230deg);mask-image:radial-gradient(transparent 57%,#000 69%,transparent 73%);-webkit-mask-image:radial-gradient(transparent 57%,#000 69%,transparent 73%);pointer-events:none}
+.tc-cp-flight[data-ready="true"] .tc-cp-lift{animation:tcCpRise 2400ms cubic-bezier(.2,.68,.22,1) both}
+.tc-cp-flight[data-ready="true"] .tc-cp-orbit{animation:tcCpClockwise 2200ms cubic-bezier(.55,.02,.94,.45) both}
+.tc-cp-flight[data-ready="true"] .tc-cp-upright{animation:tcCpCounter 2200ms cubic-bezier(.55,.02,.94,.45) both}
+.tc-cp-flight[data-ready="true"] .tc-cp-radius{animation:tcCpTighten 2200ms linear both}
+.tc-cp-flight[data-ready="true"] .tc-cp-vortex{animation:tcCpTrail 2200ms cubic-bezier(.55,.02,.94,.45) both}
+@keyframes tcCpRise{
+  0%{top:100%;opacity:0;transform:translate(-50%,-50%) scale(.32)}
+  10%{opacity:1}
+  91.66%{top:50%;opacity:1;transform:translate(-50%,-50%) scale(1)}
+  100%{top:50%;opacity:0;transform:translate(-50%,-50%) scale(1.12)}
+}
+@keyframes tcCpClockwise{from{transform:rotate(0deg)}to{transform:rotate(1080deg)}}
+@keyframes tcCpCounter{from{transform:rotate(0deg)}to{transform:rotate(-1080deg)}}
+@keyframes tcCpTighten{0%{transform:translateX(28px)}65%{transform:translateX(23px)}95%{transform:translateX(10px)}100%{transform:translateX(0)}}
+@keyframes tcCpTrail{0%{opacity:0;transform:rotate(0deg)}45%{opacity:.35}90%{opacity:.9}100%{opacity:0;transform:rotate(1440deg)}}
+.tc-cp-fireworks{position:absolute;left:50%;top:50%;width:1px;height:1px;pointer-events:none}
+.tc-cp-flash,.tc-cp-shockwave,.tc-cp-ray{position:absolute;left:0;top:0;opacity:0;pointer-events:none}
+.tc-cp-flash{width:82px;height:82px;margin:-41px;border-radius:50%;background:radial-gradient(circle,#fff8e3b0, #ffce5b35 38%, transparent 70%);animation:tcCpFlash 500ms ease-out 2200ms both}
+.tc-cp-shockwave{width:50px;height:50px;margin:-25px;border:1px solid #ffd97d;border-radius:50%;animation:tcCpShock 850ms ease-out 2200ms both}
+.tc-cp-ray{width:4px;height:11px;border-radius:99px;background:var(--cp-ray-color);box-shadow:0 0 5px var(--cp-ray-color);animation:tcCpFirework 950ms cubic-bezier(.12,.7,.27,1) calc(2200ms + var(--cp-ray-delay)) both}
+@keyframes tcCpFlash{0%{opacity:0;transform:scale(.4)}18%{opacity:.8}100%{opacity:0;transform:scale(2.8)}}
+@keyframes tcCpShock{0%{opacity:.85;transform:scale(.3)}100%{opacity:0;transform:scale(5)}}
+@keyframes tcCpFirework{0%{opacity:0;transform:translate(0,0) rotate(calc(var(--cp-ray-angle) + 90deg)) scale(.4)}12%{opacity:1}100%{opacity:0;transform:translate(var(--cp-ray-x),var(--cp-ray-y)) rotate(calc(var(--cp-ray-angle) + 90deg)) scale(.3)}}
+@media(prefers-reduced-motion:reduce){
+ .tc-cp-flight[data-ready="true"] .tc-cp-lift{top:50%;animation:tcCpGentle 2400ms ease both}
+ .tc-cp-flight[data-ready="true"] .tc-cp-orbit,.tc-cp-flight[data-ready="true"] .tc-cp-upright,.tc-cp-flight[data-ready="true"] .tc-cp-radius{animation:none}
+ .tc-cp-vortex,.tc-cp-fireworks{display:none}
+ @keyframes tcCpGentle{0%,100%{opacity:0}15%,85%{opacity:1}}
+}

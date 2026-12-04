@@ -1,4 +1,5 @@
 import { SvgaGiftPlayer } from './SvgaGiftPlayer';
+import { CpGiftFlight } from './CpGiftFlight';
 import React, { useEffect, useRef, useState } from 'react';
 import { GiftLottieAnimation } from './GiftLottieAnimation';
 import { X } from 'lucide-react';
@@ -99,7 +100,7 @@ export const GiftAnimationOverlay: React.FC = () => {
   const [cinematicFailed, setCinematicFailed] = useState(false);
   useEffect(() => { setCinematicFailed(false); }, [activeGiftAnimation?.gift.id, activeGiftAnimation?.sender, activeGiftAnimation?.receiver]);
   useEffect(() => {
-    if (!activeGiftAnimation || activeGiftAnimation.gift.assetFormat === 'svga') return;
+    if (!activeGiftAnimation || activeGiftAnimation.gift.category === 'CP' || activeGiftAnimation.gift.assetFormat === 'svga') return;
     const name = activeGiftAnimation.gift.name;
     const isEpic = getEpicStyle(name) !== null && activeGiftAnimation.gift.price >= 10000;
     const hasOriginalJson = activeGiftAnimation.gift.assetFormat === 'json' && !!activeGiftAnimation.gift.assetUrl;
@@ -111,6 +112,10 @@ export const GiftAnimationOverlay: React.FC = () => {
 
   if (!activeGiftAnimation) return null;
   const { gift, sender, receiver, count, senderAvatar, receiverAvatar } = activeGiftAnimation;
+  if (gift.category === 'CP') {
+    return <CpGiftFlight key={svgaKey.current.key} gift={gift}
+      label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`} onDone={clearGiftAnimation} />;
+  }
   if (gift.assetFormat === 'svga' && gift.assetUrl) {
     return <div className="fixed inset-0 z-[80] pointer-events-none" role="status"
       aria-label={`${sender} أهدى ${gift.name} إلى ${receiver} ×${count}`}>

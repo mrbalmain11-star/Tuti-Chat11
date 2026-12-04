@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cinematicVideoForGift, GiftAssetStage } from '../components/GiftAnimationOverlay';
 import { SvgaGiftPlayer } from '../components/SvgaGiftPlayer';
 import { RoomGiftMessage } from '../components/RoomGiftChat';
@@ -52,7 +52,7 @@ const resourceRules: Record<Resource, { accept: string; size: number; types: Rec
 const animationSource = (gift: CatalogGift) => gift.animation_url ?? cinematicVideoForGift(gift.id);
 const format = (url: string | null) => url?.match(/\.([a-z0-9]+)(?:[?#]|$)/i)?.[1].toLowerCase() ?? '';
 
-export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
+export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { isOwner: boolean; initialCustom?: boolean }) {
   const [gifts, setGifts] = useState<CatalogGift[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [relationships, setRelationships] = useState<Category[]>([]);
@@ -80,6 +80,26 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
   const priceAllowed=isOwner||permissions.includes('gift_prices.manage');
   const can = (permission: string) => isOwner || permissions.includes(`gifts.${permission}`);
   const canEdit = priceAllowed || can('edit') || can('effects') || can('audio') || can('categories');
+  const canAddCustom = can('add') && can('categories') && categories.some(item => item.id === 'custom');
+  const initialCustomOpened = useRef(false);
+  function startCustomGift() {
+    if (!canAddCustom || busy) return;
+    setCreating(true);
+    setMediaKind('auto');
+    setDraft({ ...newGift, id: 'custom-' + crypto.randomUUID(), category_id: 'custom',
+      display_mode: can('effects') ? 'chat' : 'fullscreen', sound_enabled: true });
+    setCategoryFilter('custom');
+    setStatus('all');
+    setQuery('');
+    setNotice('');
+    window.setTimeout(() => document.getElementById('gift-editor')?.scrollIntoView({ block: 'start' }), 0);
+  }
+  useEffect(() => {
+    if (initialCustom && loaded && canAddCustom && !initialCustomOpened.current && !busy) {
+      initialCustomOpened.current = true;
+      startCustomGift();
+    }
+  }, [initialCustom, loaded, canAddCustom, busy]);
 
   async function load() {
     if (!stagingBackend) throw new Error('Backend unavailable');
@@ -162,6 +182,10 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     } finally {setBusy(false)}
   }
   function saveGift(g:CatalogGift) {
+    if (g.category_id === 'custom' && g.is_active && !g.is_draft && !g.preview_url) {
+      setNotice('أضف صورة الهدية المخصصة قبل نشرها.');
+      return;
+    }
     const prev=gifts.find(item=>item.id===g.id);
     const fields=Object.fromEntries(editable.filter(k=>creating||prev?.[k]!==g[k]).map(k=>[k,g[k]]));
     if(!Object.keys(fields).length){setDraft(null);return}
@@ -247,6 +271,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     <div className="grid grid-cols-4 gap-1">{[['all','إجمالي الهدايا'],['active','المنشورة'],['inactive','الموقوفة'],['archived','المحذوفة']].map(([key,label])=><button className="rounded-xl border border-[#D4AF37]/40 bg-[#103D30] py-2" key={key} onClick={()=>setStatus(key)}><strong className="block text-xl text-[#F4D778]">{loaded?(key==='all'?gifts.length:gifts.filter(g=>stateOf(g)===key).length):'…'}</strong><small>{label}</small></button>)}</div>
     <div className="flex flex-wrap gap-2">
       {can('add')&&<button className="rounded-lg bg-[#D4AF37] px-3 py-2 font-bold text-[#06281F]" onClick={()=>{setCreating(true);setMediaKind('auto');setDraft({...newGift,id:crypto.randomUUID()});}}>+ إضافة هدية</button>}
+      {canAddCustom && <button type="button" disabled={busy} className="rounded-lg border border-[#D4AF37] bg-[#103D30] px-3 py-2 font-bold text-[#F4D778]" onClick={startCustomGift}>+ إضافة هدية مخصصة</button>}
       <button className={button} disabled={!loaded} onClick={exportList}>تصدير القائمة</button>
       {can('add')&&<label className={button}>استيراد متعدد<input type="file" accept=".json" className="sr-only" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void importList(f);e.target.value='';}}/></label>}
     </div>
@@ -266,6 +291,10 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     </details>}
     {draft && <form id="gift-editor" onSubmit={event => { event.preventDefault(); const intent=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value; saveGift(intent==='publish'||intent==='draft'?{...draft,is_active:intent==='publish',is_draft:intent==='draft'}:draft); }} className={`${card} grid gap-2`}>
       <fieldset disabled={busy} className="grid gap-2">
+        {creating && draft.category_id === 'custom' && <div className="rounded-lg border border-[#D4AF37]/40 p-2 text-[#F4D778]">
+          <strong>إضافة هدية مخصصة</strong>
+          <p className="text-xs text-[#C5D5CD]">تظهر في تبويب مخصص بعد النشر. السعر بالكونز ويُخصم وفق نظام الهدايا العادي.</p>
+        </div>}
         <label>معرّف الهدية<input className={field} dir="ltr" required readOnly={!creating} value={draft.id} onChange={event => update('id', event.target.value)} /></label>
         <label>اسم الهدية<input className={field} maxLength={100} required disabled={!creating && !can('edit')} value={draft.name} onChange={event => update('name', event.target.value)} /></label>
         {(creating || priceAllowed) && <label>السعر<input className={field} dir="ltr" required type="number" min={1} step={1} max={2147483647} value={draft.price || ''} onChange={event => update('price', Number(event.target.value))} /></label>}
@@ -280,6 +309,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
           {relationships.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>}
         {fileField('preview_url', 'الصورة المصغرة', creating || can('edit'))}
+        {draft.category_id === 'custom' && draft.preview_url && <div className="flex justify-center rounded-lg bg-[#092E25] p-2"><img src={draft.preview_url} alt="معاينة الهدية المخصصة" className="h-24 w-24 object-contain" /></div>}
         <label>نوع التأثير<select className={field} value={mediaKind} disabled={!can('effects')} onChange={e=>{setMediaKind(e.target.value);update('animation_url',null)}}><option value="auto">حسب الملف الحالي</option><option value="static">صورة ثابتة</option><option value="svga">SVGA</option><option value="video">فيديو</option></select></label>
         {mediaKind!=='static'&&fileField('animation_url',mediaKind==='video'?'ملف الفيديو':'ملف الحركة',can('effects'))}
         {fileField('audio_url', 'ملف الصوت', can('audio'))}

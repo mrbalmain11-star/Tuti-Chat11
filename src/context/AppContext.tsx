@@ -69,8 +69,8 @@ interface AppContextType {
   setOpenChatThread: (conv: DirectConversation | null) => void;
   unreadCount: number;
   gifts: GiftItem[];
-  sendGift: (gift: GiftItem, receiver: { id: string; name: string; avatar?: string }, count?: number, requestId?: string) => Promise<boolean>;
-  sendGiftToRoom: (gift: GiftItem, receivers: Array<{ id: string; name: string; avatar?: string }>, count: number, requestId: string) => Promise<boolean>;
+  sendGift: (gift: GiftItem, receiver: { id: string; name: string; avatar?: string }, count?: number, requestId?: string, onFailure?: (message: string) => void) => Promise<boolean>;
+  sendGiftToRoom: (gift: GiftItem, receivers: Array<{ id: string; name: string; avatar?: string }>, count: number, requestId: string, onFailure?: (message: string) => void) => Promise<boolean>;
   activeGiftAnimation: GiftAnimationPayload | null;
   clearGiftAnimation: () => void;
   agencies: Agency[];
@@ -2106,11 +2106,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gift: GiftItem,
     receiver: { id: string; name: string; avatar?: string },
     count: number = 1,
-    requestId: string = crypto.randomUUID()
+    requestId: string = crypto.randomUUID(),
+    onFailure?: (message: string) => void
   ): Promise<boolean> => {
     if (!stagingBackend || !activeRoom || !gift || !receiver?.id ||
         ![1, 7, 17, 77, 777].includes(count) || !Number.isSafeInteger(gift.price) || gift.price < 0) {
-      alert('الهدية أو المستلم أو الغرفة غير صالح.');
+      (onFailure ?? alert)('الهدية أو المستلم أو الغرفة غير صالح.');
       return false;
     }
     try {
@@ -2148,7 +2149,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch (error) {
       console.error('Gift delivery failed:', error);
-      alert(giftDeliveryError(error));
+      (onFailure ?? alert)(giftDeliveryError(error));
       return false;
     }
   };
@@ -2158,7 +2159,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gift: GiftItem,
     receivers: Array<{ id: string; name: string; avatar?: string }>,
     count: number,
-    requestId: string
+    requestId: string,
+    onFailure?: (message: string) => void
   ): Promise<boolean> => {
     const recipientIds = receivers.map(receiver => receiver.id);
     const totalCost = gift?.price * count * receivers.length;
@@ -2166,7 +2168,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recipientIds.some(id => !id || id === currentUser.id) || new Set(recipientIds).size !== recipientIds.length ||
         ![1, 7, 17, 77, 777].includes(count) || !Number.isSafeInteger(totalCost) || totalCost <= 0 ||
         !requestId) {
-      alert('الهدية أو قائمة المستلمين أو الغرفة غير صالحة.');
+      (onFailure ?? alert)('الهدية أو قائمة المستلمين أو الغرفة غير صالحة.');
       return false;
     }
     try {
@@ -2214,7 +2216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch (error) {
       console.error('Atomic group gift delivery failed:', error);
-      alert(giftDeliveryError(error));
+      (onFailure ?? alert)(giftDeliveryError(error));
       return false;
     }
   };
