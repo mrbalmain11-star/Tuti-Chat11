@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { StartupFalcon } from './StartupFalcon';
 
 /** One stable startup view for both authentication verification and account loading. */
 export function StartupLoading({ onRetry, onSignOut }: {
@@ -17,11 +18,7 @@ export function StartupLoading({ onRetry, onSignOut }: {
       style={{backgroundImage:'radial-gradient(ellipse at 50% 42%, #175142 0%, #06281F 53%, #031b15 100%)'}}>
       <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" aria-hidden="true"/>
       <div className="flex w-full max-w-[280px] flex-col items-center gap-5 text-center">
-        <div className="relative grid h-36 w-36 place-items-center rounded-full border border-[#D4AF37]/70 p-1.5 shadow-[0_0_30px_rgba(212,175,55,0.22)]">
-          <div className="h-full w-full overflow-hidden rounded-full border border-[#D4AF37]/40 bg-[#031b15]">
-            <img src="/toti-login-bg.jpg" alt="" className="h-full w-full object-cover" onError={e=>{e.currentTarget.hidden=true;}} />
-          </div>
-        </div>
+        <StartupFalcon />
         <div dir="ltr" className="text-[34px] font-black leading-tight tracking-wide text-[#F1D78C]">TotiChat</div>
         <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
           <LoaderCircle className="h-7 w-7 animate-spin text-[#D4AF37] motion-reduce:animate-none" aria-hidden="true"/>
