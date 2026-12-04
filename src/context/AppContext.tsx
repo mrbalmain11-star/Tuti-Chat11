@@ -2144,6 +2144,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveGiftAnimation(confirmedAnimation);
         }
       }
+      if (data.luckyResult?.currency === 'COINS') {
+        const multiplier = Number(data.luckyResult.multiplier);
+        const reward = Number(data.luckyResult.rewardCoins);
+        if (Number.isInteger(multiplier) && multiplier >= 0 && multiplier <= 10 && Number.isSafeInteger(reward) && reward >= 0) {
+          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier, reward } }));
+        }
+      }
       refreshGiftBalances(stagingBackend);
       return true;
     } catch (error) {
@@ -2210,6 +2217,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       window.dispatchEvent(new CustomEvent('totichat:room-gift-confirmed', { detail: activeRoom.id }));
+      const coinResults = data.results.map((item: { result?: { luckyResult?: { currency?: string; multiplier?: unknown; rewardCoins?: unknown } } }) => item.result?.luckyResult)
+        .filter((item: { currency?: string } | undefined) => item?.currency === 'COINS');
+      if (coinResults.length > 0) {
+        const rewards = coinResults.map((item: { rewardCoins?: unknown }) => Number(item.rewardCoins));
+        const totalReward = rewards.reduce((sum: number, reward: number) => sum + reward, 0);
+        if (rewards.every((reward: number) => Number.isSafeInteger(reward) && reward >= 0) && Number.isSafeInteger(totalReward)) {
+          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier: null, reward: totalReward } }));
+        }
+      }
       refreshGiftBalances(stagingBackend);
       return true;
     } catch (error) {
