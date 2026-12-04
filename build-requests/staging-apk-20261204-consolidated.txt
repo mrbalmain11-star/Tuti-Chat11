@@ -1,0 +1,3 @@
+Build consolidated December 4 staging update from merge 389db7913c7ddd1c357b2fd83ad1ef4470082e6a.
+Use existing stable signing, TypeScript, APK verification and Android 14 emulator gates.
+No database migration or coin payout activation.
