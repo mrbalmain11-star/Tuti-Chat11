@@ -208,18 +208,22 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                   ? giftPermissions.some(permission => access.permissions.includes(permission.permission))
                   : access.permissions.includes(item.permission))))
               .map(item => ({ ...item, Icon: sectionIcons[item.id] }));
+            const canCreateCustom = access.role === 'owner' ||
+              (access.permissions.includes('gifts.add') && access.permissions.includes('gifts.categories'));
+            const customTile = { id: 'customGiftAdd', label: 'إضافة هدية مخصصة', Icon: Gift };
+            const visibleTiles = canCreateCustom ? [...tiles, customTile] : tiles;
             return <div className="space-y-5">
-              {!adminPage || !tiles.some(tile => tile.id === adminPage) ? <>
+              {!adminPage || !visibleTiles.some(tile => tile.id === adminPage) ? <>
                 {financeActor && <AdminFinance key={financeActor} accountId={financeActor}/>}
                 <div className="royal-admin-tiles">
-                {tiles.map(({id,label,Icon}) => <button key={id} type="button" onClick={() => setAdminPage(id)}
+                {visibleTiles.map(({id,label,Icon}) => <button key={id} type="button" onClick={() => setAdminPage(id)}
                   className="royal-admin-tile">
                   <Icon size={24} aria-hidden="true"/>
                   <span className="text-xs sm:text-sm font-bold text-center leading-snug break-words max-w-full">{label}</span>
                 </button>)}
               </div></> : <>
                 <button type="button" onClick={() => setAdminPage(null)} className="rounded-xl bg-white border border-amber-200 px-4 py-2 text-amber-800 font-bold">رجوع للأقسام</button>
-                <h2 className="font-black text-xl">{tiles.find(t => t.id === adminPage)?.label}</h2>
+                <h2 className="font-black text-xl">{visibleTiles.find(t => t.id === adminPage)?.label}</h2>
                 {((adminPage === 'stats' && dashboardErrors.counts) ||
                   (['users', 'agencies', 'rooms'].includes(adminPage) && dashboardErrors.recent)) && (
                   <div role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">
@@ -251,6 +255,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}
                 {(adminPage === 'giftManagement'||adminPage === 'giftPrices') && <AdminGiftManagementPanel isOwner={access.role === 'owner'} />}
+                {adminPage === 'customGiftAdd' && canCreateCustom && <AdminGiftManagementPanel isOwner={access.role === 'owner'} initialCustom />}
                 {adminPage === 'giftGrants' && <AdminGiftGrantPanel />}
                 {adminPage === 'decorations' && <AdminDecorationsPanel />}
                 {adminPage === 'offers' && <AdminOffersPanel />}
