@@ -16,6 +16,8 @@ type LuckyPolicy = {
 };
 
 const giftCounts = [1, 7, 17, 77, 777];
+// Only explicitly tapped requests; no auto-play. Bound outstanding commitments.
+const MAX_LUCKY_OUTSTANDING = 3;
 
 export const GiftStoreModal: React.FC = () => {
   const {
@@ -54,6 +56,17 @@ export const GiftStoreModal: React.FC = () => {
   const [sending, setSending] = useState(false);
   const groupRequestId = useRef<string | null>(null);
   const [luckyPolicy, setLuckyPolicy] = useState<LuckyPolicy | null>(null);
+  const [luckyPending, setLuckyPending] = useState(0);
+  const [luckyNotice, setLuckyNotice] = useState('');
+  const luckyBurst = useRef<{ key: string; outstanding: number; remainingBudget: number; retryOnly: boolean; stop: boolean } | null>(null);
+  const scope = useRef('');
+  const mounted = useRef(true);
+  scope.current = openGiftStore ? `${currentUser.id}:${activeRoom?.id ?? ''}` : '';
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; if (luckyBurst.current) luckyBurst.current.stop = true; };
+  }, []);
+  useEffect(() => { setLuckyNotice(''); }, [activeCategory, activeRoom?.id, openGiftStore]);
   useEffect(() => {
     setLuckyPolicy(null);
     if (!openGiftStore || activeCategory !== 'حظ' || !stagingBackend) return;
@@ -132,7 +145,86 @@ export const GiftStoreModal: React.FC = () => {
   const totalCost = selectedGift ? selectedGift.price * selectedCount * recipientCount : 0;
   const hasEnoughCoins = Number.isSafeInteger(totalCost) && totalCost > 0 && totalCost <= currentUser.coins;
 
+  const luckyCategory = activeCategory === 'حظ';
+  const luckyReady = luckyPolicy?.enabled === true &&
+    luckyPolicy.currency === 'LUCKY_POINTS_NON_REDEEMABLE' && luckyPolicy.tiers.length > 0;
+  const luckyReceiverAllowed = effectiveGroup ? roomUserReceivers.length > 0 :
+    !!currentReceiver && currentReceiver.id !== currentUser.id;
+
+  const handleLuckySend = async () => {
+    if (closing || !activeRoom || !selectedGift || !luckyReady || !luckyReceiverAllowed) {
+      setLuckyNotice('اختر مستلماً آخر وتأكد من توفر قواعد هدايا الحظ.');
+      return;
+    }
+    if (quoteChanged) {
+      setSelection({ id: selectedGift.id, price: selectedGift.price });
+      setLuckyNotice('تغيّر السعر. راجع الإجمالي قبل تأكيد الإرسال.');
+      return;
+    }
+    if (!hasEnoughCoins) { setLuckyNotice('رصيد غير كافٍ.'); return; }
+    const originalScope = scope.current;
+    const recipientKey = effectiveGroup ? roomUserReceivers.map(r => r.id).sort().join(',') : currentReceiver!.id;
+    const key = `totichat:gift-intent:${currentUser.id}:${activeRoom.id}:${selectedGift.id}:${selectedGift.price}:${selectedCount}:${recipientKey}`;
+    const existing = luckyBurst.current;
+    if (existing) {
+      if (existing.stop || existing.retryOnly || existing.key !== key || existing.outstanding >= MAX_LUCKY_OUTSTANDING) return;
+      if (existing.remainingBudget < totalCost) { setLuckyNotice('الرصيد المتاح لا يكفي لطلب إضافي.'); return; }
+      existing.outstanding++;
+      existing.remainingBudget -= totalCost;
+      setLuckyPending(existing.outstanding);
+      return;
+    }
+    if (requestPending.current) return;
+    let saved: string | null = null;
+    try {
+      const previous = localStorage.getItem(key);
+      if (previous && /^[0-9a-f-]{36}$/i.test(previous)) saved = previous;
+    } catch { /* session-level retry still works */ }
+    if (!saved && groupRequestStorage.current === key) saved = groupRequestId.current;
+    const burst = { key, outstanding: 1, remainingBudget: currentUser.coins - totalCost, retryOnly: !!saved, stop: false };
+    luckyBurst.current = burst;
+    requestPending.current = true;
+    setSending(true);
+    setLuckyPending(1);
+    setLuckyNotice('');
+    let confirmed = 0;
+    try {
+      while (burst.outstanding > 0 && !burst.stop && mounted.current && scope.current === originalScope) {
+        const requestId = saved ?? crypto.randomUUID();
+        groupRequestStorage.current = key;
+        groupRequestId.current = requestId;
+        try { localStorage.setItem(key, requestId); } catch { /* keep in-memory retry id */ }
+        let failure = '';
+        const onFailure = (message: string) => { failure = message; };
+        const success = effectiveGroup
+          ? await sendGiftToRoom(selectedGift, roomUserReceivers, selectedCount, requestId, onFailure)
+          : await sendGift(selectedGift, currentReceiver!, selectedCount, requestId, onFailure);
+        if (!success) {
+          if (mounted.current) setLuckyNotice(failure || 'تعذر تأكيد الإرسال. أُلغيت الطلبات المنتظرة. اضغط مجدداً للتحقق من الطلب نفسه.');
+          break; // Never spend another request after an uncertain outcome.
+        }
+        try { localStorage.removeItem(key); } catch { /* server still deduplicates stale retry */ }
+        groupRequestId.current = null;
+        saved = null;
+        confirmed++;
+        burst.outstanding--;
+        if (mounted.current) {
+          setLuckyPending(burst.outstanding);
+          setLuckyNotice(`تم تأكيد ${confirmed.toLocaleString('en-US')} عملية إرسال.`);
+        }
+      }
+    } catch (error) {
+      console.error('Lucky gift send failed:', error);
+      if (mounted.current) setLuckyNotice('توقف الإرسال. تحقق من الرصيد وأعد الطلب نفسه.');
+    } finally {
+      luckyBurst.current = null;
+      requestPending.current = false;
+      if (mounted.current) { setLuckyPending(0); setSending(false); }
+    }
+  };
+
   const handleSend = async () => {
+    if (luckyCategory) { await handleLuckySend(); return; }
     if (requestPending.current || closing) return;
     if (!selectedGift || (effectiveGroup ? roomUserReceivers.length === 0 : !currentReceiver?.id)) {
       window.alert('لا توجد هدية أو مستلم متاح. حاول مجدداً بعد تحميل البيانات.');
@@ -247,6 +339,15 @@ export const GiftStoreModal: React.FC = () => {
           <span>الإجمالي <bdi>{totalCost.toLocaleString('en-US')}</bdi></span>
           {quoteChanged && <span role="status">تغيّر سعر الهدية. راجع الإجمالي المحدّث.</span>}
           {totalCost>0&&!hasEnoughCoins&&<span role="status">الرصيد غير كافٍ</span>}</div>
+        {luckyCategory && <div className="px-3 py-1 text-xs" aria-live="polite">
+          {!luckyReceiverAllowed && <span>اختر مستلماً غير حسابك.</span>}
+          {luckyNotice && <p>{luckyNotice}</p>}
+          {luckyPending > 0 && <p>قيد المعالجة: <bdi>{luckyPending}</bdi>
+            <button type="button" className="mx-2 underline" onClick={() => {
+              const burst = luckyBurst.current;
+              if (burst) { burst.stop = true; burst.outstanding = 1; setLuckyPending(1); }
+            }}>إلغاء الطلبات المنتظرة</button></p>}
+        </div>
         <div className="royal-gift-send">
           {selectedGift?.assetFormat === 'svga' && selectedGift.assetUrl && <button type="button" disabled={sending}
             onClick={() => setPreview({ url: selectedGift.assetUrl!, failed: false })}>معاينة</button>}
@@ -260,7 +361,11 @@ export const GiftStoreModal: React.FC = () => {
             {giftCounts.map(count=><option key={count} value={count}>×{count}</option>)}
           </select>
           <button type="button" className="royal-gift-submit" onClick={()=>void handleSend()}
-            disabled={sending||closing||!activeRoom||!hasEnoughCoins}>{sending?'جارٍ الإرسال…':'إرسال'}</button>
+            disabled={closing||!activeRoom||!hasEnoughCoins||
+              (luckyCategory ? (!luckyReady || !luckyReceiverAllowed ||
+                (sending && (!luckyBurst.current || luckyBurst.current.stop || luckyBurst.current.retryOnly ||
+                  luckyPending >= MAX_LUCKY_OUTSTANDING || luckyBurst.current.remainingBudget < totalCost)))
+                : sending)}>{luckyCategory?'إرسال':sending?'جارٍ الإرسال…':'إرسال'}</button>
         </div>
       </footer>
     </section>
