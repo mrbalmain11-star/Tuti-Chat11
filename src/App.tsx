@@ -36,6 +36,7 @@ import { WealthLeaderboardModal } from './components/WealthLeaderboardModal';
 import { InviteModal } from './components/InviteModal';
 import { AuthScreen } from './components/AuthScreen';
 import { StartupLoading } from './components/StartupLoading';
+import { NetworkFalconNotice } from './components/NetworkFalconNotice';
 import { GoogleEmailOtpScreen } from './components/GoogleEmailOtpScreen';
 import { CompleteAccountScreen } from './components/CompleteAccountScreen';
 import { stagingBackend } from './services/stagingBackend';
@@ -451,6 +452,7 @@ const AppContent: React.FC = () => {
         <BottomNav />
 
         {/* Global Overlays & Modals */}
+        <NetworkFalconNotice />
         <VoiceRoomModal />
         <GiftStoreModal />
         <GiftAnimationOverlay />
