@@ -174,6 +174,7 @@ const AppContent: React.FC = () => {
     let scheduled: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let lastSuccessfulCheck = 0;
     const clearRetry = () => {
       if (retryTimer !== undefined) clearTimeout(retryTimer);
       retryTimer = undefined;
@@ -213,6 +214,7 @@ const AppContent: React.FC = () => {
         });
         if (!mounted || signedOut || current !== generation || result.key !== sessionKey) return;
         failures = 0;
+        lastSuccessfulCheck = Date.now();
         setOtpEmail(result.email);
         setOtpState(result.verified ? 'verified' : 'pending');
       } catch (error) {
@@ -244,6 +246,7 @@ const AppContent: React.FC = () => {
         sessionKey = null;
         queued = false;
         failures = 0;
+        lastSuccessfulCheck = 0;
         clearRetry();
         if (scheduled !== undefined) { clearTimeout(scheduled); scheduled = undefined; }
         setOtpEmail('');
@@ -254,20 +257,22 @@ const AppContent: React.FC = () => {
       if (!session || !['INITIAL_SESSION','SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event)) return;
       signedOut = false;
       const next = keyFor(session);
-      if (sessionKey !== next) {
+      const changed = sessionKey !== next;
+      if (changed) {
         generation += 1;
         sessionKey = next;
         failures = 0;
+        lastSuccessfulCheck = 0;
         clearRetry();
         setOtpEmail('');
         setOtpState('checking');
         setOnboardingState('checking');
       }
       // Auth callback remains synchronous: never call Supabase while its auth lock is held.
-      schedule();
+      if (changed || (!running && (event === 'TOKEN_REFRESHED' || Date.now() - lastSuccessfulCheck >= 15000))) schedule();
     });
     const onOnline = () => { clearRetry(); schedule(); };
-    const onVisible = () => { if (!document.hidden) schedule(); };
+    const onVisible = () => { if (!document.hidden && !running && Date.now() - lastSuccessfulCheck >= 15000) schedule(); };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
     schedule();
