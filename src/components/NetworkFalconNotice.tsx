@@ -16,6 +16,7 @@ export function NetworkFalconNotice() {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let slowAt: number[] = [];
+    let pending: Quality | null = null;
     let applied: Quality = navigator.onLine ? 'normal' : 'offline';
     const connection = (navigator as Navigator & { connection?: ConnectionInfo }).connection;
     const commit = (next: Quality) => { if (active) { applied = next; setQuality(next); } };
@@ -23,11 +24,15 @@ export function NetworkFalconNotice() {
       if (!active) return;
       slowAt = slowAt.filter(t => Date.now() - t < SAMPLE_TTL);
       const next = classifyNetwork(navigator.onLine, connection, slowAt.length) as Quality;
+      if (timer !== undefined && pending === next) return;
       if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+      pending = null;
       if (next === applied) return;
       if (next === 'offline') { commit(next); return; }
+      pending = next;
       timer = setTimeout(() => {
         timer = undefined;
+        pending = null;
         slowAt = slowAt.filter(t => Date.now() - t < SAMPLE_TTL);
         commit(classifyNetwork(navigator.onLine, connection, slowAt.length) as Quality);
       }, next === 'weak' ? 1200 : 1500);
