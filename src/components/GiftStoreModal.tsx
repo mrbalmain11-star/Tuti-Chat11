@@ -55,6 +55,20 @@ export const GiftStoreModal: React.FC = () => {
   const [sending, setSending] = useState(false);
   const groupRequestId = useRef<string | null>(null);
   const [luckyPolicy, setLuckyPolicy] = useState<LuckyPolicy | null>(null);
+  const [luckyResult, setLuckyResult] = useState<{ multiplier: number | null; reward: number } | null>(null);
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const result = (event as CustomEvent<{ multiplier: number | null; reward: number }>).detail;
+      if (result && Number.isSafeInteger(result.reward) && result.reward >= 0) setLuckyResult(result);
+    };
+    window.addEventListener('totichat:lucky-gift-result', listener);
+    return () => window.removeEventListener('totichat:lucky-gift-result', listener);
+  }, []);
+  useEffect(() => {
+    if (!luckyResult) return;
+    const timer = window.setTimeout(() => setLuckyResult(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [luckyResult]);
   useEffect(() => {
     setLuckyPolicy(null);
     if (!openGiftStore || activeCategory !== 'حظ' || !stagingBackend) return;
@@ -86,7 +100,12 @@ export const GiftStoreModal: React.FC = () => {
   }, [openGiftStore]);
   useEffect(() => { if (grid.current) grid.current.scrollTop=0; }, [activeCategory]);
   useEffect(() => { setReceiverId(selectedGiftReceiver?.id); }, [selectedGiftReceiver?.id, activeRoom?.id]);
-  if (!openGiftStore) return null;
+  const resultNotice = luckyResult && <div dir="rtl" role="status" className="fixed top-20 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none rounded-2xl border border-amber-300 bg-emerald-950 px-5 py-3 text-center text-white shadow-xl">
+    <div className="text-sm text-amber-200">{luckyResult.reward > 0 ? 'نتيجة هدية الحظ' : 'لم تربح هذه المرة'}</div>
+    {luckyResult.multiplier !== null && <div className="text-xl font-bold text-amber-300"><bdi>×{luckyResult.multiplier}</bdi></div>}
+    <div>الكونز المسترجعة: <bdi>{luckyResult.reward.toLocaleString('en-US')}</bdi></div>
+  </div>;
+  if (!openGiftStore) return resultNotice || null;
 
   // Self support receiver option (allowed only from inside room)
   const selfReceiver = {
@@ -137,6 +156,10 @@ export const GiftStoreModal: React.FC = () => {
     if (requestPending.current || closing) return;
     if (!selectedGift || (effectiveGroup ? roomUserReceivers.length === 0 : !currentReceiver?.id)) {
       window.alert('لا توجد هدية أو مستلم متاح. حاول مجدداً بعد تحميل البيانات.');
+      return;
+    }
+    if (activeCategory === 'حظ' && (!luckyPolicy?.enabled || !['COINS', 'LUCKY_POINTS_NON_REDEEMABLE'].includes(luckyPolicy.currency))) {
+      window.alert('قواعد الحظ غير متاحة حالياً. لم يتم خصم أي مبلغ.');
       return;
     }
     if (quoteChanged) {
@@ -192,6 +215,7 @@ export const GiftStoreModal: React.FC = () => {
 
 
   return <div className="royal-gift-layer" dir="rtl">
+    {resultNotice}
     <button className="royal-gift-dismiss" type="button" aria-label="إغلاق صندوق الهدايا" disabled={sending}
       onClick={()=>setClosing(true)}/>
     <section role="dialog" aria-label="إرسال الهدايا" className="royal-gift-sheet" data-closing={closing}
@@ -261,7 +285,7 @@ export const GiftStoreModal: React.FC = () => {
             {giftCounts.map(count=><option key={count} value={count}>×{count}</option>)}
           </select>
           <button type="button" className="royal-gift-submit" onClick={()=>void handleSend()}
-            disabled={sending||closing||!activeRoom||!hasEnoughCoins}>{sending?'جارٍ الإرسال…':'إرسال'}</button>
+            disabled={sending||closing||!activeRoom||!hasEnoughCoins||(activeCategory==='حظ'&&!luckyPolicy?.enabled)}>{sending?'جارٍ الإرسال…':'إرسال'}</button>
         </div>
       </footer>
     </section>
