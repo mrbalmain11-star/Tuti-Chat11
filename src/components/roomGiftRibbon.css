@@ -1,5 +1,5 @@
 /* Small confirmed gift notifications; isolated from mic and chat input styling. */
-.tc-gift-ribbons{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:0 0 auto;min-width:0;width:100%;pointer-events:none}
+.tc-gift-ribbons{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 0 auto;min-width:0;width:100%;pointer-events:none}
 .tc-gift-ribbons:not(:empty){padding-block:3px 5px}
 .tc-gift-ribbon{position:relative;isolation:isolate;display:flex;align-items:center;gap:5px;width:max-content;max-width:100%;min-width:0;height:36px;padding:3px 5px 3px 8px;border:1px solid #f3669e;border-radius:999px;overflow:hidden;background:linear-gradient(160deg,rgba(255,142,185,.24),transparent 45%),linear-gradient(90deg,rgba(115,13,57,.93),rgba(34,12,28,.94) 48%,rgba(74,16,44,.93));box-shadow:inset 0 1px 1px #ffafc8aa,inset 0 -1px 4px #f72a7290,0 0 7px #ef458455;color:#fff;direction:rtl;font-size:11px;line-height:1.2}
 .tc-gift-ribbon:before{content:"";position:absolute;inset:2px 14px auto;height:7px;border-radius:50%;background:linear-gradient(90deg,transparent,#fff3,transparent);z-index:-1}
