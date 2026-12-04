@@ -5,6 +5,7 @@ import { Check, ChevronDown, Crown, Gift, Plus, Volume2, VolumeX } from 'lucide-
 import './royal-gifts.css';
 import { useApp } from '../context/AppContext';
 import { EpicGiftArtwork } from './EpicGiftArtwork';
+import { LuckyGiftArtwork, hasLuckyGiftArtwork } from './LuckyGiftArtwork';
 import { SwordArt } from './GiftAnimationOverlay';
 import { stagingBackend } from '../services/stagingBackend';
 import { sounds } from '../utils/audio';
@@ -329,7 +330,7 @@ export const GiftStoreModal: React.FC = () => {
             onClick={()=>setSelection({ id: gift.id, price: gift.price })}>
             {selected&&<Check className="royal-gift-check" size={15} aria-hidden="true"/>}
             <span className="royal-gift-art" aria-hidden="true">{gift.thumbnailUrl?<img src={gift.thumbnailUrl} alt="" loading="lazy" decoding="async"/>:
-              gift.id==='epic-zulfiqar'?<SwordArt/>:epicKind?<EpicGiftArtwork kind={epicKind}/>:gift.icon}</span>
+              hasLuckyGiftArtwork(gift.id)?<LuckyGiftArtwork giftId={gift.id}/>:gift.id==='epic-zulfiqar'?<SwordArt/>:epicKind?<EpicGiftArtwork kind={epicKind}/>:gift.icon}</span>
             <strong>{gift.name}</strong><bdi>{gift.price.toLocaleString('en-US')} 🪙</bdi>
           </button>;
         })}
