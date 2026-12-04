@@ -154,7 +154,7 @@ const AppContent: React.FC = () => {
           const { data: { user }, error: userError } = await stagingBackend!.auth.getUser();
           if (userError || !user) throw userError ?? new Error('No session');
           if (signal.aborted || !active) throw new Error('Account check canceled');
-          const { data, error } = await stagingBackend!.from('profiles').select('onboarding_completed').eq('id',user.id).maybeSingle().abortSignal(signal);
+          const { data, error } = await stagingBackend!.from('profiles').select('onboarding_completed').eq('id',user.id).abortSignal(signal).maybeSingle();
           if (error) throw error;
           if (!data) throw new Error('Account profile unavailable');
           return data.onboarding_completed === true;
