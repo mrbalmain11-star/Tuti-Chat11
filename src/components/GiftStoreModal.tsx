@@ -13,7 +13,7 @@ import { sounds } from '../utils/audio';
 type LuckyPolicy = {
   enabled: boolean;
   currency: string;
-  gifts?: Record<string, { tiers: LuckyPolicy['tiers'] }>;
+  cashbackBps?: number;
   tiers: { rewardTier: string; label: string; weight: number; multiplier: number; maxDailyWins: number | null }[];
 };
 
@@ -56,13 +56,14 @@ export const GiftStoreModal: React.FC = () => {
   const [sending, setSending] = useState(false);
   const groupRequestId = useRef<string | null>(null);
   const [luckyPolicy, setLuckyPolicy] = useState<LuckyPolicy | null>(null);
-  const visibleLuckyTiers = luckyPolicy?.currency === 'COINS' ? (selectedGift ? luckyPolicy.gifts?.[selectedGift.id]?.tiers ?? [] : []) : luckyPolicy?.tiers ?? [];
-  const luckyReady = !!luckyPolicy?.enabled && visibleLuckyTiers.length > 0 && ['COINS','LUCKY_POINTS_NON_REDEEMABLE'].includes(luckyPolicy.currency);
-  const [luckyResult, setLuckyResult] = useState<{ multiplier: number | null; reward: number } | null>(null);
+  const visibleLuckyTiers = luckyPolicy?.tiers ?? [];
+  const cashbackBps = Number.isInteger(luckyPolicy?.cashbackBps) ? Math.max(0, Math.min(1000, luckyPolicy!.cashbackBps!)) : 0;
+  const luckyReady = !!luckyPolicy?.enabled && visibleLuckyTiers.length > 0 && luckyPolicy.currency === 'LUCKY_POINTS_NON_REDEEMABLE';
+  const [luckyResult, setLuckyResult] = useState<{ multiplier: number | null; points: number; cashback: number } | null>(null);
   useEffect(() => {
     const listener = (event: Event) => {
-      const result = (event as CustomEvent<{ multiplier: number | null; reward: number }>).detail;
-      if (result && Number.isSafeInteger(result.reward) && result.reward >= 0) setLuckyResult(result);
+      const result = (event as CustomEvent<{ multiplier: number | null; points: number; cashback: number }>).detail;
+      if (result && Number.isSafeInteger(result.points) && result.points >= 0 && Number.isSafeInteger(result.cashback) && result.cashback >= 0) setLuckyResult(result);
     };
     window.addEventListener('totichat:lucky-gift-result', listener);
     return () => window.removeEventListener('totichat:lucky-gift-result', listener);
@@ -104,9 +105,11 @@ export const GiftStoreModal: React.FC = () => {
   useEffect(() => { if (grid.current) grid.current.scrollTop=0; }, [activeCategory]);
   useEffect(() => { setReceiverId(selectedGiftReceiver?.id); }, [selectedGiftReceiver?.id, activeRoom?.id]);
   const resultNotice = luckyResult && <div dir="rtl" role="status" className="fixed top-20 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none rounded-2xl border border-amber-300 bg-emerald-950 px-5 py-3 text-center text-white shadow-xl">
-    <div className="text-sm text-amber-200">{luckyResult.reward > 0 ? 'نتيجة هدية الحظ' : 'لم تربح هذه المرة'}</div>
+    <div className="text-sm text-amber-200">نتيجة هدية الحظ</div>
     {luckyResult.multiplier !== null && <div className="text-xl font-bold text-amber-300"><bdi>×{luckyResult.multiplier}</bdi></div>}
-    <div>الكونز المسترجعة: <bdi>{luckyResult.reward.toLocaleString('en-US')}</bdi></div>
+    <div>نقاط الحظ للمستلم: <bdi>{luckyResult.points.toLocaleString('en-US')}</bdi></div>
+    {luckyResult.cashback > 0 && <div>استرجاع ثابت للمرسل: <bdi>{luckyResult.cashback.toLocaleString('en-US')}</bdi> كونز</div>}
+    <div className="text-xs">نقاط الحظ غير قابلة للتحويل أو السحب</div>
   </div>;
   if (!openGiftStore) return resultNotice || null;
 
@@ -231,12 +234,13 @@ export const GiftStoreModal: React.FC = () => {
         {categories.map(category=><button type="button" key={category}
           disabled={sending} aria-pressed={activeCategory===category} onClick={()=>{setActiveCategory(category);setSelection(null);}}>{category}</button>)}
       </div>
-      {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs" open={luckyPolicy?.currency === 'COINS' ? true : undefined}>
+      {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs" open={true}>
         <summary>قواعد هدايا الحظ</summary>
         {luckyReady ? <>
-          <p>{luckyPolicy?.currency === 'COINS' ? 'يُخصم سعر الهدية أولاً. ×0 لا يعيد شيئاً، ×1 يعيد سعر الهدية، وأي مضاعف أكبر يعيد السعر مضروباً في المضاعف.' : 'مكافآت الحظ نقاط خاصة غير قابلة للتحويل أو السحب. تتغير الاحتمالات عند بلوغ الحدود اليومية.'}</p>
+          <p>مكافآت الحظ نقاط خاصة غير قابلة للتحويل أو السحب. لا تتضاعف الكونز بالحظ. تتغير الاحتمالات عند بلوغ الحدود اليومية.</p>
+          <p>استرجاع ثابت للمرسل: <bdi>{(cashbackBps / 100).toLocaleString('en-US')}%</bdi> من قيمة الهدية، مستقل عن نتيجة الحظ.</p>
           {visibleLuckyTiers.map(tier => <p key={tier.rewardTier}>
-            {tier.label} · <bdi>×{tier.multiplier}</bdi> · <bdi>{(100 * tier.weight / visibleLuckyTiers.reduce((total, item) => total + item.weight, 0)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</bdi>
+            {tier.label} · <bdi>×{tier.multiplier}</bdi> للنقاط فقط · <bdi>{(100 * tier.weight / visibleLuckyTiers.reduce((total, item) => total + item.weight, 0)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</bdi>
             {tier.maxDailyWins !== null && <> · الحد اليومي <bdi>{tier.maxDailyWins}</bdi></>}
           </p>)}
         </> : <p>تعذّر عرض قواعد الحظ المعتمدة حالياً.</p>}
