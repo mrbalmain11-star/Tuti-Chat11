@@ -9,6 +9,7 @@ type CatalogGift = {
   id: string;
   name: string;
   price: number;
+  description: string; is_draft: boolean; created_at: string|null; updated_at: string|null;
   icon?: string;
   catalog_revision: number;
   preview_url: string | null;
@@ -26,9 +27,9 @@ type CatalogGift = {
   archived_at: string | null;
 };
 type Category = { id: string; label: string; sort_order: number };
-type Audit = { id: number; subject_id: string; action: string; actor_name: string; actor_public_id: number; created_at: string };
+type Audit = { previous_data?:CatalogGift;new_data?:CatalogGift;id: number; subject_id: string; action: string; actor_name: string; actor_public_id: number; created_at: string };
 type CatalogPage = {
-  gifts: CatalogGift[]; categories: Category[]; relationshipTypes: Category[]; audit: Audit[]; permissions: string[];
+  assets:string[]; gifts: CatalogGift[]; categories: Category[]; relationshipTypes: Category[]; audit: Audit[]; permissions: string[];
 };
 type Resource = 'preview_url' | 'animation_url' | 'audio_url';
 const modes: Record<DisplayMode, string> = {
@@ -39,14 +40,14 @@ const button = 'rounded-lg border border-[#D4AF37]/60 px-3 py-2 text-[#F4D778] d
 const card = 'space-y-2 rounded-xl bg-[#103D30] p-3 text-white';
 const base = 'https://rziaedugbdwefbefcxjt.supabase.co/storage/v1/object/public/totichat-gifts/';
 const newGift: CatalogGift = {
-  id: '', name: '', price: 0, catalog_revision: 0, preview_url: null, animation_url: null, audio_url: null,
+  id:'',name:'',price:0,description:'',is_draft:true,created_at:null,updated_at:null, catalog_revision: 0, preview_url: null, animation_url: null, audio_url: null,
   category_id: 'gift', relationship_type_id: null, rarity: 'common', display_mode: 'fullscreen', sort_order: 0,
   sound_enabled: true, is_active: false, global_announcement_enabled: false, commercial_rights_verified: false, archived_at: null,
 };
 const resourceRules: Record<Resource, { accept: string; size: number; types: Record<string, string> }> = {
   preview_url: { accept: '.png,.jpg,.jpeg,.webp', size: 5, types: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' } },
   animation_url: { accept: '.svga,.mp4,.webm', size: 24, types: { svga: 'application/octet-stream', mp4: 'video/mp4', webm: 'video/webm' } },
-  audio_url: { accept: '.mp3,.ogg,.m4a', size: 8, types: { mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4' } },
+  audio_url: { accept: '.mp3,.ogg,.m4a,.aac', size: 8, types: { mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a:'audio/mp4',aac:'audio/aac' } },
 };
 const animationSource = (gift: CatalogGift) => gift.animation_url ?? cinematicVideoForGift(gift.id);
 const format = (url: string | null) => url?.match(/\.([a-z0-9]+)(?:[?#]|$)/i)?.[1].toLowerCase() ?? '';
@@ -67,8 +68,18 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<{ gift: CatalogGift; type: 'chat' | 'fullscreen' | 'audio' } | null>(null);
   const [category, setCategory] = useState<Category>({ id: '', label: '', sort_order: 0 });
+  const [paused,setPaused]=useState(false),[muted,setMuted]=useState(false),[replay,setReplay]=useState(0);
+  const [mediaKind,setMediaKind]=useState('auto');
+  useEffect(()=>{setPaused(false);setMuted(false);setReplay(0)},[preview]);
+  const [assets,setAssets]=useState<string[]>([]);
+  const [loaded,setLoaded]=useState(false);
+  const [error,setError]=useState('');
+  const [page,setPage]=useState(1),[size,setSize]=useState(10),[sort,setSort]=useState('default');
+  const [selected,setSelected]=useState<string[]>([]),[removing,setRemoving]=useState<CatalogGift[]>([]);
+  const [auditSearch,setAuditSearch]=useState(''),[auditAction,setAuditAction]=useState('');
+  const priceAllowed=isOwner||permissions.includes('gift_prices.manage');
   const can = (permission: string) => isOwner || permissions.includes(`gifts.${permission}`);
-  const canEdit = can('edit') || can('effects') || can('audio') || can('categories');
+  const canEdit = priceAllowed || can('edit') || can('effects') || can('audio') || can('categories');
 
   async function load() {
     if (!stagingBackend) throw new Error('Backend unavailable');
@@ -79,7 +90,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
       if (response.error) throw response.error;
       const data = response.data as CatalogPage;
       if (cursor === null) {
-        setCategories(data.categories);
+        setAssets(data.assets); setCategories(data.categories);
         setRelationships(data.relationshipTypes);
         setPermissions(data.permissions);
         setAudit(data.audit);
@@ -87,10 +98,19 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
       rows.push(...data.gifts);
       cursor = data.gifts.length === 100 ? data.gifts[data.gifts.length - 1].id : null;
     } while (cursor !== null);
-    setGifts(rows);
+    setGifts(rows);setLoaded(true);setError('');
   }
 
-  useEffect(() => { void load().catch(() => setNotice('تعذّر تحميل إدارة الهدايا.')); }, []);
+  function refresh() {
+    void load().catch(e=>setError(e.code==='42501'?'تحقق من الجلسة وصلاحية إدارة الهدايا.':'تعذّر تحميل الهدايا. تحقق من الاتصال.'));
+  }
+  useEffect(()=>{
+    refresh();
+    const timer=window.setInterval(()=>{if(!document.hidden)refresh()},15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh)};
+  },[]);
+  useEffect(()=>setPage(1),[size,sort,query,status,animation,categoryFilter]);
 
   function update<K extends keyof CatalogGift>(key: K, value: CatalogGift[K]) {
     setDraft(current => current && { ...current, [key]: value });
@@ -100,7 +120,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     if (!stagingBackend) return;
     const rules = resourceRules[key];
     const extension = format(file.name);
-    const contentType = rules.types[extension];
+    const contentType = accepted(key,extension) ? rules.types[extension] : null;
     if (!contentType || file.size === 0 || file.size > rules.size * 1024 * 1024) {
       setNotice(`صيغة الملف غير مدعومة أو حجمه يتجاوز ${rules.size} MB.`);
       return;
@@ -121,36 +141,54 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     }
   }
 
-  async function write(action: 'add' | 'edit' | 'archive' | 'restore', gift: CatalogGift) {
-    if (!stagingBackend || busy) return;
-    if (action === 'archive' && !window.confirm(`حذف «${gift.name}» وإخفاؤها من صندوق الهدايا؟`)) return;
-    const { id, catalog_revision, price, name, preview_url, category_id, relationship_type_id, animation_url,
-      audio_url, sound_enabled, display_mode, rarity, sort_order, global_announcement_enabled, is_active,
-      commercial_rights_verified } = gift;
-    const fields = { name, preview_url, category_id, relationship_type_id, animation_url,
-      audio_url, sound_enabled, display_mode, rarity, sort_order, global_announcement_enabled, is_active,
-      commercial_rights_verified };
-    const data = action === 'add' ? { ...fields, price } : action === 'edit' ? fields : {};
-    setBusy(true);
-    setNotice('');
+  type Change={id:string;action:string;revision?:number;fields?:Record<string,unknown>;confirmation?:string};
+  const editable=['name','price','description','is_active','is_draft','category_id','relationship_type_id','preview_url','animation_url','audio_url','sound_enabled','display_mode','rarity','sort_order','global_announcement_enabled','commercial_rights_verified'] as const;
+  function change(g:CatalogGift,fields:Record<string,unknown>,action='edit'):Change {
+    return {id:g.id,action,revision:g.catalog_revision,fields};
+  }
+  async function apply(items:Change[]) {
+    if(!stagingBackend||busy||!items.length)return;
+    setBusy(true);setNotice('');
     try {
-      const { error } = await stagingBackend.rpc('admin_write_gift_management', {
-        p_action: action, p_id: id.trim(), p_revision: action === 'add' ? null : catalog_revision, p_data: data,
-      });
-      if (error) throw error;
-      setDraft(null);
-      setNotice('تم حفظ التعديل.');
-      await load().catch(() => setNotice('تم الحفظ وتعذّر تحديث القائمة.'));
-    } catch (error) {
-      const code = (error as { message?: string }).message;
-      setNotice(code === 'GIFT_REVISION_CHANGED' ? 'تغيّرت الهدية أثناء التعديل. أعد فتحها بعد تحديث القائمة.'
-        : code === 'GIFT_LUCK_CONFIGURATION_REQUIRED' ? 'يتطلب هذا التصنيف إعداد قواعد هدية الحظ أولاً.'
-        : code === 'GIFT_RIGHTS_OWNER_REQUIRED' ? 'يتطلب تغيير حقوق الوسائط أو اعتمادها صلاحية المالك.'
-        : 'تعذّر حفظ الهدية. تحقق من المعرّف والإعدادات والصلاحيات.');
-      if (code === 'GIFT_REVISION_CHANGED') await load().catch(() => {});
-    } finally {
-      setBusy(false);
-    }
+      const {data,error}=await stagingBackend.rpc('admin_submit_gift_changes',{p_items:items});
+      if(error)throw error;
+      if(!data?.ok)throw data;
+      setDraft(null);setSelected([]);setRemoving([]);setNotice('تم الحفظ');
+      await load().catch(()=>setError('تم الحفظ وتعذّر تحديث القائمة.'));
+    } catch(err) {
+      const failure=err as {message:string;code:string};
+      setNotice(failure.code==='23503'?'لهذه الهدية سجل مالي يمنع الحذف النهائي.':'تعذّر الحفظ · '+failure.message);
+      refresh();
+    } finally {setBusy(false)}
+  }
+  function saveGift(g:CatalogGift) {
+    const prev=gifts.find(item=>item.id===g.id);
+    const fields=Object.fromEntries(editable.filter(k=>creating||prev?.[k]!==g[k]).map(k=>[k,g[k]]));
+    if(!Object.keys(fields).length){setDraft(null);return}
+    if(window.confirm('تأكيد حفظ '+g.name+'؟'))void apply([change(g,fields,creating?'add':'edit')]);
+  }
+  async function exportList(){
+    const file=new File([JSON.stringify(visible,null,2)],'totichat-gifts.json',{type:'application/json'});
+    if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if((e as Error).name==='AbortError')return}}
+    const url=URL.createObjectURL(new Blob([JSON.stringify(visible,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='totichat-gifts.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }
+  async function importList(file:File){
+    try {
+      if(file.size>4*1024*1024)throw Error();
+      const rows:CatalogGift[]=JSON.parse(await file.text());
+      if(!Array.isArray(rows)||!rows.length||rows.length>500||rows.some(g=>!g?.id||!g.name||!Number.isInteger(g.price)))throw Error();
+      if(window.confirm('إضافة '+rows.length+' هدية؟ يجب أن تكون المعرّفات جديدة.'))await apply(rows.map(g=>change(g,Object.fromEntries(editable.filter(k=>k in g).map(k=>[k,g[k]])),'add')));
+    }catch{setNotice('اختر ملف JSON بصيغة تصدير القائمة يحتوي على 1 إلى 500 هدية.')}
+  }
+  function bulk(action:string){
+    const rows=gifts.filter(g=>selected.includes(g.id));
+    if(action==='archive'){setRemoving(rows);return}
+    const value=action==='price'||action==='category_id'?window.prompt(action==='price'?'السعر الجديد':'معرّف القسم الجديد'):null;
+    if(action==='price'&&(!value||!/^[1-9][0-9]*$/.test(value)))return;
+    if(action==='category_id'&&!categories.some(c=>c.id===value))return;
+    if(window.confirm('تأكيد تعديل '+rows.length+' هدية؟'))void apply(rows.map(g=>change(g,action==='price'?{price:Number(value)}:action==='category_id'?{category_id:value}:{is_active:action==='publish',is_draft:false})));
   }
 
   async function saveCategory(event: FormEvent) {
@@ -171,28 +209,47 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     }
   }
 
+  function accepted(key: Resource,ext:string) {
+    if(key==='animation_url'&&mediaKind==='video')return ['mp4','webm'].includes(ext);
+    if(key==='animation_url'&&mediaKind==='svga')return ext==='svga';
+    return !!resourceRules[key].types[ext];
+  }
   function fileField(key: Resource, label: string, allowed: boolean) {
     return <label>{label}
       {draft?.[key] && <span className="block break-all text-xs text-[#C5D5CD]">{draft[key]?.split('/').pop()}</span>}
-      <input type="file" className={field} accept={resourceRules[key].accept} disabled={!allowed || busy}
+      <input type="file" className={field} accept={Object.keys(resourceRules[key].types).filter(ext=>accepted(key,ext)).map(ext=>'.'+ext).join(',')} disabled={!allowed || busy}
         onChange={event => {
           const file = event.target.files?.[0];
           if (file) void upload(key, file);
           event.target.value = '';
         }} />
+      <select aria-label={'اختيار '+label+' من التخزين'} className={field} disabled={!allowed||busy} value={draft?.[key]??''} onChange={e=>update(key,e.target.value||null)}><option value="">اختر من التخزين</option>{assets.filter(path=>accepted(key,format(path))).map(path=><option key={path} value={base+path}>{path}</option>)}</select>
       {draft?.[key] && allowed && <button type="button" className={button} onClick={() => update(key, null)}>إزالة المرجع</button>}
     </label>;
   }
 
-  const visible = gifts.filter(gift => (gift.id.toLowerCase().includes(query.trim().toLowerCase()) || gift.name.includes(query.trim()))
-    && (!categoryFilter || gift.category_id === categoryFilter)
-    && (!animation || (format(animationSource(gift)) || 'none') === animation)
-    && (status === 'archived' ? Boolean(gift.archived_at) : !gift.archived_at &&
-      (status === 'all' || gift.is_active === (status === 'active'))));
-
-  return <section className="space-y-3 rounded-xl bg-[#06281F] p-3 text-white">
-    {notice && <p role="status" className="text-[#F4D778]">{notice}</p>}
-    {can('add') && <button className={button} type="button" onClick={() => { setCreating(true); setDraft(newGift); }}>إضافة هدية جديدة</button>}
+  const labels:Record<string,string>={all:'جميع الحالات',active:'منشورة',inactive:'موقوفة',draft:'مسودة',archived:'محذوفة'};
+  const stateOf=(g:CatalogGift)=>g.archived_at?'archived':g.is_draft?'draft':g.is_active?'active':'inactive';
+  const visible=gifts.filter(g=>[g.name,g.id,g.price,g.category_id,categories.find(c=>c.id===g.category_id)?.label].some(v=>String(v??'').toLowerCase().includes(query.trim().toLowerCase()))&&(!categoryFilter||g.category_id===categoryFilter)&&(!animation||(format(animationSource(g))||'none')===animation)&&(status==='all'||stateOf(g)===status)).sort((a,b)=>{
+    if(sort==='high'||sort==='low')return (a.price-b.price)*(sort==='high'?-1:1);
+    if(['new','old','changed'].includes(sort)){
+      const k=sort==='changed'?'updated_at':'created_at';
+      if(!a[k]||!b[k])return Number(!!b[k])-Number(!!a[k]);
+      return a[k].localeCompare(b[k])*(sort==='old'?1:-1);
+    }
+    return (a.sort_order??0)-(b.sort_order??0)||a.id.localeCompare(b.id);
+  });
+  const pages=Math.max(1,Math.ceil(visible.length/size)),current=Math.min(page,pages);
+  const shown=visible.slice((current-1)*size,current*size);
+  return <section dir="rtl" className="min-w-0 space-y-3 rounded-xl bg-[#06281F] p-2 text-white">
+    {error&&<div role="alert">{error} <button className={button} onClick={refresh}>إعادة المحاولة</button></div>}
+    {notice&&<p role="status" className="break-words text-[#F4D778]">{notice}</p>}
+    <div className="grid grid-cols-4 gap-1">{[['all','إجمالي الهدايا'],['active','المنشورة'],['inactive','الموقوفة'],['archived','المحذوفة']].map(([key,label])=><button className="rounded-xl border border-[#D4AF37]/40 bg-[#103D30] py-2" key={key} onClick={()=>setStatus(key)}><strong className="block text-xl text-[#F4D778]">{loaded?(key==='all'?gifts.length:gifts.filter(g=>stateOf(g)===key).length):'…'}</strong><small>{label}</small></button>)}</div>
+    <div className="flex flex-wrap gap-2">
+      {can('add')&&<button className="rounded-lg bg-[#D4AF37] px-3 py-2 font-bold text-[#06281F]" onClick={()=>{setCreating(true);setMediaKind('auto');setDraft({...newGift,id:crypto.randomUUID()});}}>+ إضافة هدية</button>}
+      <button className={button} disabled={!loaded} onClick={exportList}>تصدير القائمة</button>
+      {can('add')&&<label className={button}>استيراد متعدد<input type="file" accept=".json" className="sr-only" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void importList(f);e.target.value='';}}/></label>}
+    </div>
     {can('categories') && <details className={card}>
       <summary>إدارة أقسام الهدايا</summary>
       <form className="grid gap-2" onSubmit={saveCategory}>
@@ -207,11 +264,12 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
         <button className={button} disabled={busy}>حفظ القسم</button>
       </form>
     </details>}
-    {draft && <form onSubmit={event => { event.preventDefault(); void write(creating ? 'add' : 'edit', draft); }} className={`${card} grid gap-2`}>
+    {draft && <form id="gift-editor" onSubmit={event => { event.preventDefault(); const intent=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value; saveGift(intent==='publish'||intent==='draft'?{...draft,is_active:intent==='publish',is_draft:intent==='draft'}:draft); }} className={`${card} grid gap-2`}>
       <fieldset disabled={busy} className="grid gap-2">
         <label>معرّف الهدية<input className={field} dir="ltr" required readOnly={!creating} value={draft.id} onChange={event => update('id', event.target.value)} /></label>
         <label>اسم الهدية<input className={field} maxLength={100} required disabled={!creating && !can('edit')} value={draft.name} onChange={event => update('name', event.target.value)} /></label>
-        {creating && <label>السعر<input className={field} dir="ltr" required type="number" min={1} step={1} max={2147483647} value={draft.price || ''} onChange={event => update('price', Number(event.target.value))} /></label>}
+        {(creating || priceAllowed) && <label>السعر<input className={field} dir="ltr" required type="number" min={1} step={1} max={2147483647} value={draft.price || ''} onChange={event => update('price', Number(event.target.value))} /></label>}
+        <label>وصف الهدية<textarea className={field} maxLength={2000} disabled={!creating&&!can('edit')} value={draft.description??''} onChange={e=>update('description',e.target.value)}/></label>
         <label>قسم الهدية<select className={field} disabled={!can('categories')} value={draft.category_id}
           onChange={event => setDraft({ ...draft, category_id: event.target.value, relationship_type_id: null })}>
           {categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -222,7 +280,8 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
           {relationships.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>}
         {fileField('preview_url', 'الصورة المصغرة', creating || can('edit'))}
-        {fileField('animation_url', 'ملف الحركة', can('effects'))}
+        <label>نوع التأثير<select className={field} value={mediaKind} disabled={!can('effects')} onChange={e=>{setMediaKind(e.target.value);update('animation_url',null)}}><option value="auto">حسب الملف الحالي</option><option value="static">صورة ثابتة</option><option value="svga">SVGA</option><option value="video">فيديو</option></select></label>
+        {mediaKind!=='static'&&fileField('animation_url',mediaKind==='video'?'ملف الفيديو':'ملف الحركة',can('effects'))}
         {fileField('audio_url', 'ملف الصوت', can('audio'))}
         <label>طريقة ظهور الهدية<select className={field} disabled={!can('effects')} value={draft.display_mode}
           onChange={event => update('display_mode', event.target.value as DisplayMode)}>
@@ -238,7 +297,8 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
         <label><input type="checkbox" disabled={!creating && !can('edit')} checked={draft.global_announcement_enabled} onChange={event => update('global_announcement_enabled', event.target.checked)} /> السماح بالإعلان العام</label>
         <label><input type="checkbox" disabled={!isOwner} checked={draft.commercial_rights_verified} onChange={event => update('commercial_rights_verified', event.target.checked)} /> حقوق الاستخدام معتمدة</label>
         <div className="flex flex-wrap gap-2">
-          <button className={button}>حفظ</button>
+          {creating?<><button className={button} value="draft">حفظ كمسودة</button><button className={button} value="publish">حفظ ونشر</button></>:<button className={button}>حفظ التعديل</button>}
+          {animationSource(draft)&&<button type="button" className={button} onClick={()=>setPreview({gift:draft,type:'fullscreen'})}>معاينة الحركة</button>}{draft.audio_url&&<audio controls src={draft.audio_url}/>} 
           <button type="button" className={button} onClick={() => setDraft(null)}>إلغاء</button>
         </div>
       </fieldset>
@@ -246,7 +306,7 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
     <div className="grid grid-cols-2 gap-2">
       <input className={`${field} col-span-2`} aria-label="ابحث عن هدية" placeholder="اسم الهدية أو معرّفها" value={query} onChange={event => setQuery(event.target.value)} />
       <select className={field} aria-label="حالة الهدية" value={status} onChange={event => setStatus(event.target.value)}>
-        <option value="all">الهدايا الحالية</option><option value="active">مفعّلة</option><option value="inactive">معطّلة</option><option value="archived">الهدايا المحذوفة</option>
+        {Object.entries(labels).map(([key,v])=><option key={key} value={key}>{v}</option>)}
       </select>
       <select aria-label="قسم الهدية" className={field} value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
         <option value="">جميع الأقسام</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -255,44 +315,44 @@ export function AdminGiftManagementPanel({ isOwner }: { isOwner: boolean }) {
         <option value="">جميع الصيغ</option>{['svga','mp4','webm','json','lottie','none'].map(value => <option key={value} value={value}>{value === 'none' ? 'بدون ملف' : value}</option>)}
       </select>
     </div>
-    {visible.map(gift => <article key={gift.id} className={card}>
-      <div className="flex items-center gap-2">
-        {gift.preview_url && <img className="size-12 object-contain" src={gift.preview_url} alt="" loading="lazy" />}
-        <div className="min-w-0 break-words">
-          <strong>{gift.name}</strong> <bdi>{gift.id}</bdi>
-          <p className="text-sm text-[#C5D5CD]">{categories.find(item => item.id === gift.category_id)?.label ?? gift.category_id} · <bdi>{Number(gift.price).toLocaleString('en-US')}</bdi> كوينز · {gift.archived_at ? 'محذوفة' : gift.is_active ? 'مفعّلة' : 'معطّلة'}</p>
-          <p className="text-sm text-[#C5D5CD]">{modes[gift.display_mode]} · {format(animationSource(gift)) || 'تأثير التطبيق'} · {gift.sound_enabled ? (gift.audio_url ? 'صوت خارجي' : 'الصوت مفعّل عند توفره') : 'الصوت مكتوم'}</p>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {!gift.archived_at && canEdit && <button className={button} type="button" disabled={busy} onClick={() => { setCreating(false); setDraft(gift); }}>تعديل</button>}
-        <button className={button} type="button" onClick={() => setPreview({ gift, type: 'chat' })}>معاينة داخل المحادثة</button>
-        {animationSource(gift) && <button className={button} type="button" onClick={() => setPreview({ gift, type: 'fullscreen' })}>معاينة كامل الشاشة</button>}
-        {(gift.audio_url || format(gift.animation_url) === 'svga') && <button className={button} type="button" onClick={() => setPreview({ gift, type: 'audio' })}>معاينة الصوت</button>}
-        {!gift.archived_at && can('archive') && <button className={button} type="button" disabled={busy} onClick={() => void write('archive', gift)}>حذف</button>}
-        {gift.archived_at && can('restore') && <button className={button} type="button" disabled={busy} onClick={() => void write('restore', gift)}>استعادة</button>}
-      </div>
-    </article>)}
+    <select className={field} value={sort} aria-label="الترتيب" onChange={e=>setSort(e.target.value)}>{Object.entries({default:'حسب الترتيب',high:'الأعلى سعراً',low:'الأقل سعراً',new:'الأحدث',old:'الأقدم',changed:'آخر تعديل'}).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>
+    <label><input type="checkbox" checked={shown.length>0&&shown.every(g=>selected.includes(g.id))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...shown.map(g=>g.id)])]:selected.filter(id=>!shown.some(g=>g.id===id)))}/> تحديد الصفحة</label>
+    {!!selected.length&&<div className="flex flex-wrap gap-1">{[['publish','نشر',can('edit')],['pause','إيقاف',can('edit')],['price','السعر',priceAllowed],['category_id','القسم',can('categories')],['archive','حذف',can('archive')]].map(([k,v,ok])=>ok&&<button key={String(k)} disabled={busy} className={button} onClick={()=>bulk(String(k))}>{String(v)} ({selected.length})</button>)}</div>}
+    <div className="overflow-hidden rounded-xl border border-[#D4AF37]/40">{shown.map(g=><article key={g.id} className="grid grid-cols-[auto_3rem_minmax(0,1fr)_auto] items-center gap-2 border-b border-[#C5D5CD]/20 bg-[#103D30] p-2">
+      <input type="checkbox" aria-label={'تحديد '+g.name} checked={selected.includes(g.id)} onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(id=>id!==g.id))}/>
+      <button aria-label={'معاينة '+g.name} onClick={()=>setPreview({gift:g,type:animationSource(g)?'fullscreen':g.audio_url?'audio':'chat'})}>{g.preview_url?<img className="size-12 object-contain" src={g.preview_url} alt="" loading="lazy"/>:g.icon}</button>
+      <div className="min-w-0"><strong>{g.name}</strong><bdi className="block break-all text-xs text-[#C5D5CD]">{g.id}</bdi><small>{format(animationSource(g))||'ثابتة'} · {labels[stateOf(g)]}</small></div><bdi className="text-[#F4D778]">{g.price.toLocaleString('en-US')} 🪙</bdi>
+      <div className="col-span-full flex flex-wrap gap-1">
+        {!g.archived_at&&canEdit&&<button className={button} disabled={busy} onClick={()=>{setCreating(false);setMediaKind('auto');setDraft(g);setTimeout(()=>document.getElementById('gift-editor')?.scrollIntoView(),0)}}>تعديل</button>}
+        {!g.archived_at&&can('edit')&&<button className={button} disabled={busy} onClick={()=>void apply([change(g,{is_active:!g.is_active,is_draft:false})])}>{g.is_active?'إيقاف النشر':'نشر'}</button>}
+        {!g.archived_at&&can('archive')&&<button className={button} style={{color:'#EF4444'}} disabled={busy} onClick={()=>setRemoving([g])}>حذف</button>}
+        {g.archived_at&&can('restore')&&<button className={button} disabled={busy} onClick={()=>void apply([change(g,{},'restore')])}>استعادة</button>}
+        {g.archived_at&&isOwner&&<button className={button} disabled={busy} onClick={()=>{if(window.confirm('حذف نهائي؟')&&window.prompt('اكتب معرّف الهدية للتأكيد')===g.id)void apply([{...change(g,{},'purge'),confirmation:g.id}]);}}>حذف نهائي</button>}
+      </div></article>)}</div>
+    <div className="flex items-center justify-between"><select className={button} aria-label="لكل صفحة" value={size} onChange={e=>setSize(Number(e.target.value))}>{[10,20,50].map(n=><option key={n}>{n}</option>)}</select><button className={button} disabled={current===1} onClick={()=>setPage(current-1)}>السابق</button><bdi>{current} / {pages}</bdi><button className={button} disabled={current===pages} onClick={()=>setPage(current+1)}>التالي</button></div>
+    {removing.length>0&&<div role="alertdialog" className="fixed inset-0 z-50 grid place-content-center bg-black/70 p-4"><div className={card}><p>هل أنت متأكد من حذف هذه الهدية؟</p><p>{removing.map(g=>g.name).join('، ')}</p><button className={button} disabled={busy} onClick={()=>void apply(removing.map(g=>change(g,{},'archive')))}>تأكيد الحذف</button><button className={button} disabled={busy} onClick={()=>setRemoving([])}>إلغاء</button></div></div>}
     {can('audit') && <details className={card}>
       <summary>سجل تعديلات الهدايا</summary>
-      {audit.map(entry => <div key={entry.id} className="border-b border-[#D4AF37]/30 py-1 text-sm">
+      <input className={field} placeholder="بحث في السجل" value={auditSearch} onChange={e=>setAuditSearch(e.target.value)}/><select className={field} aria-label="نوع العملية" value={auditAction} onChange={e=>setAuditAction(e.target.value)}><option value="">جميع العمليات</option>{Array.from(new Set(audit.map(a=>a.action))).map(k=><option key={k}>{k}</option>)}</select>
+      {audit.filter(a=>JSON.stringify(a).toLowerCase().includes(auditSearch.toLowerCase())&&(!auditAction||a.action===auditAction)).map(entry => <div key={entry.id} className="border-b border-[#D4AF37]/30 py-1 text-sm">
         <bdi>{entry.subject_id}</bdi> · {({ add:'إضافة', edit:'تعديل', archive:'حذف', restore:'استعادة', category:'تعديل قسم' } as Record<string,string>)[entry.action] ?? entry.action}
-        {' · '}{entry.actor_name} <bdi>{entry.actor_public_id}</bdi> · {new Date(entry.created_at).toLocaleString('en-GB')}
+        {' · '}{entry.new_data?.name??entry.previous_data?.name} · {entry.actor_name} <bdi>{entry.actor_public_id}</bdi> · {new Date(entry.created_at).toLocaleString('en-GB')}<details><summary>تفاصيل العملية</summary><pre dir="ltr" className="whitespace-pre-wrap break-all">{JSON.stringify({previous:entry.previous_data,next:entry.new_data},null,2)}</pre></details>
       </div>)}
     </details>}
     {preview && <div className="fixed inset-0 z-50 grid place-content-center bg-[#06281F]/95 p-4" role="dialog" aria-label="معاينة الهدية">
       <button className={`${button} absolute right-4 top-4 z-10`} type="button" onClick={() => setPreview(null)}>إغلاق المعاينة</button>
+      {format(preview.gift.animation_url)==='svga'&&<div className="absolute inset-x-2 bottom-5 z-10 flex justify-center gap-1"><button className={button} onClick={()=>setPaused(!paused)}>{paused?'تشغيل':'إيقاف مؤقت'}</button><button className={button} onClick={()=>{setPaused(false);setReplay(replay+1)}}>إعادة التشغيل</button><button className={button} onClick={()=>setMuted(!muted)}>{muted?'تشغيل الصوت':'كتم الصوت'}</button></div>}
       {preview.type === 'chat' ? <div className={card}><RoomGiftMessage gift={{
         giftName: preview.gift.name, giftIcon: preview.gift.icon ?? '', thumbnailUrl: preview.gift.preview_url ?? undefined, count: 1, receiverName: 'المستلم',
       }} /></div> : preview.type === 'audio' && preview.gift.audio_url ?
         <audio controls autoPlay src={preview.gift.audio_url} /> :
         format(preview.gift.animation_url) === 'svga' && preview.gift.animation_url ?
           <div className={preview.type === 'audio' ? 'size-1 opacity-0' : 'h-[75vh] w-[90vw]'}>
-            <SvgaGiftPlayer url={preview.gift.animation_url} audioUrl={preview.gift.audio_url ?? undefined}
+            <SvgaGiftPlayer key={replay} previewPaused={paused} previewMuted={muted} url={preview.gift.animation_url} audioUrl={preview.gift.audio_url ?? undefined}
               soundEnabled={preview.type === 'audio' || preview.gift.sound_enabled}
-              onEnd={() => setPreview(null)} onError={() => { setPreview(null); setNotice('تعذّرت معاينة التأثير.'); }} />
+              onEnd={() => setPaused(true)} onError={() => { setPreview(null); setNotice('تعذّرت معاينة التأثير.'); }} />
           </div> : ['mp4','webm'].includes(format(animationSource(preview.gift))) ?
-            <video className="max-h-[75vh] max-w-full" src={animationSource(preview.gift) ?? undefined} muted autoPlay playsInline controls /> :
+            <video className="max-h-[75vh] max-w-full" src={animationSource(preview.gift) ?? undefined} autoPlay playsInline controls /> :
             ['json','lottie'].includes(format(preview.gift.animation_url)) && preview.gift.animation_url ?
               <GiftAssetStage url={preview.gift.animation_url} name={preview.gift.name} /> :
             <p>هذه الصيغة غير متاحة في المعاينة الحالية.</p>}

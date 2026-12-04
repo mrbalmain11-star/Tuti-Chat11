@@ -119,14 +119,22 @@ async function prepareVisualLayers(movie: Movie, bitmaps: ImageBitmap[], cancell
   }
 }
 
-export function SvgaGiftPlayer({ url, audioUrl, soundEnabled = false, onEnd, onError }: {
+export function SvgaGiftPlayer({ url, audioUrl, soundEnabled = false, previewPaused = false, previewMuted = false, onEnd, onError }: {
   url: string;
   audioUrl?: string;
   soundEnabled?: boolean;
+  previewPaused?: boolean;
+  previewMuted?: boolean;
   onEnd: () => void;
   onError: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const controls = useRef({paused:previewPaused,muted:previewMuted});
+  const applyControls = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    controls.current={paused:previewPaused,muted:previewMuted};
+    applyControls.current?.();
+  },[previewPaused,previewMuted]);
   const callbacks = useRef({ onEnd, onError });
   callbacks.current = { onEnd, onError };
 
@@ -162,6 +170,7 @@ export function SvgaGiftPlayer({ url, audioUrl, soundEnabled = false, onEnd, onE
         audio.removeAttribute('src');
         audio.load();
       }
+      applyControls.current=null;
       if (embeddedAudioUrl) URL.revokeObjectURL(embeddedAudioUrl);
       parser?.destroy();
       if (!mounting) player?.destroy();
@@ -211,6 +220,14 @@ export function SvgaGiftPlayer({ url, audioUrl, soundEnabled = false, onEnd, onE
       if (!active) return;
       player.onEnd = () => finish(false);
       player.start();
+      applyControls.current=()=>{
+        if (!active || !player) return;
+        if (audio) audio.muted=controls.current.muted || isGiftSoundMuted();
+        if (controls.current.paused) {player.pause();audio?.pause();return;}
+        player.resume();
+        if(audio && !isGiftSoundMuted()) void audio.play().catch(()=>{});
+      };
+      if (controls.current.paused || controls.current.muted) {applyControls.current();return;}
       if (audio && !isGiftSoundMuted()) void audio.play().catch(() => {});
     })().catch(() => finish(true));
     return cleanup;

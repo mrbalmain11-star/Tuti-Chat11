@@ -22,7 +22,6 @@ import { SupplyReview } from '../features/rechargeAgent/SupplyReview';
 import { AdminAccountResetPanel } from './AdminAccountResetPanel';
 import { AdminEmbeddedGamesPanel } from './AdminEmbeddedGamesPanel';
 import { AdminStaffPanel } from './AdminStaffPanel';
-import { AdminGiftPricesPanel } from './AdminGiftPricesPanel';
 import { AdminGiftGrantPanel } from './AdminGiftGrantPanel';
 import { AdminTesterBadgesPanel } from './AdminTesterBadgesPanel';
 import { ArrowRight, RefreshCw, ShieldCheck, Users, Building2, Radio, Gift, BarChart3, UserCog,
@@ -251,8 +250,7 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                 {adminPage === 'appBans' && <AdminAppBansPanel />}
                 {adminPage === 'staff' && <AdminStaffPanel />}
                 {adminPage === 'banners' && <AdminBannersPanel />}
-                {adminPage === 'giftManagement' && <AdminGiftManagementPanel isOwner={access.role === 'owner'} />}
-                {adminPage === 'giftPrices' && <AdminGiftPricesPanel />}
+                {(adminPage === 'giftManagement'||adminPage === 'giftPrices') && <AdminGiftManagementPanel isOwner={access.role === 'owner'} />}
                 {adminPage === 'giftGrants' && <AdminGiftGrantPanel />}
                 {adminPage === 'decorations' && <AdminDecorationsPanel />}
                 {adminPage === 'offers' && <AdminOffersPanel />}
