@@ -13,6 +13,7 @@ import { sounds } from '../utils/audio';
 type LuckyPolicy = {
   enabled: boolean;
   currency: string;
+  gifts?: Record<string, { tiers: LuckyPolicy['tiers'] }>;
   tiers: { rewardTier: string; label: string; weight: number; multiplier: number; maxDailyWins: number | null }[];
 };
 
@@ -55,6 +56,8 @@ export const GiftStoreModal: React.FC = () => {
   const [sending, setSending] = useState(false);
   const groupRequestId = useRef<string | null>(null);
   const [luckyPolicy, setLuckyPolicy] = useState<LuckyPolicy | null>(null);
+  const visibleLuckyTiers = luckyPolicy?.currency === 'COINS' ? (selectedGift ? luckyPolicy.gifts?.[selectedGift.id]?.tiers ?? [] : []) : luckyPolicy?.tiers ?? [];
+  const luckyReady = !!luckyPolicy?.enabled && visibleLuckyTiers.length > 0 && ['COINS','LUCKY_POINTS_NON_REDEEMABLE'].includes(luckyPolicy.currency);
   const [luckyResult, setLuckyResult] = useState<{ multiplier: number | null; reward: number } | null>(null);
   useEffect(() => {
     const listener = (event: Event) => {
@@ -158,7 +161,7 @@ export const GiftStoreModal: React.FC = () => {
       window.alert('لا توجد هدية أو مستلم متاح. حاول مجدداً بعد تحميل البيانات.');
       return;
     }
-    if (activeCategory === 'حظ' && (!luckyPolicy?.enabled || !['COINS', 'LUCKY_POINTS_NON_REDEEMABLE'].includes(luckyPolicy.currency))) {
+    if (activeCategory === 'حظ' && !luckyReady) {
       window.alert('قواعد الحظ غير متاحة حالياً. لم يتم خصم أي مبلغ.');
       return;
     }
@@ -228,12 +231,12 @@ export const GiftStoreModal: React.FC = () => {
         {categories.map(category=><button type="button" key={category}
           disabled={sending} aria-pressed={activeCategory===category} onClick={()=>{setActiveCategory(category);setSelection(null);}}>{category}</button>)}
       </div>
-      {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs">
+      {activeCategory === 'حظ' && <details className="px-3 py-1 text-xs" open={luckyPolicy?.currency === 'COINS' ? true : undefined}>
         <summary>قواعد هدايا الحظ</summary>
-        {luckyPolicy?.enabled && luckyPolicy.currency === 'LUCKY_POINTS_NON_REDEEMABLE' ? <>
-          <p>مكافآت الحظ نقاط خاصة غير قابلة للتحويل أو السحب. تتغير الاحتمالات عند بلوغ الحدود اليومية.</p>
-          {luckyPolicy.tiers.map(tier => <p key={tier.rewardTier}>
-            {tier.label} · <bdi>×{tier.multiplier}</bdi> · <bdi>{(100 * tier.weight / luckyPolicy.tiers.reduce((total, item) => total + item.weight, 0)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</bdi>
+        {luckyReady ? <>
+          <p>{luckyPolicy?.currency === 'COINS' ? 'يُخصم سعر الهدية أولاً. ×0 لا يعيد شيئاً، ×1 يعيد سعر الهدية، وأي مضاعف أكبر يعيد السعر مضروباً في المضاعف.' : 'مكافآت الحظ نقاط خاصة غير قابلة للتحويل أو السحب. تتغير الاحتمالات عند بلوغ الحدود اليومية.'}</p>
+          {visibleLuckyTiers.map(tier => <p key={tier.rewardTier}>
+            {tier.label} · <bdi>×{tier.multiplier}</bdi> · <bdi>{(100 * tier.weight / visibleLuckyTiers.reduce((total, item) => total + item.weight, 0)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</bdi>
             {tier.maxDailyWins !== null && <> · الحد اليومي <bdi>{tier.maxDailyWins}</bdi></>}
           </p>)}
         </> : <p>تعذّر عرض قواعد الحظ المعتمدة حالياً.</p>}
@@ -285,7 +288,7 @@ export const GiftStoreModal: React.FC = () => {
             {giftCounts.map(count=><option key={count} value={count}>×{count}</option>)}
           </select>
           <button type="button" className="royal-gift-submit" onClick={()=>void handleSend()}
-            disabled={sending||closing||!activeRoom||!hasEnoughCoins||(activeCategory==='حظ'&&!luckyPolicy?.enabled)}>{sending?'جارٍ الإرسال…':'إرسال'}</button>
+            disabled={sending||closing||!activeRoom||!hasEnoughCoins||(activeCategory==='حظ'&&!luckyReady)}>{sending?'جارٍ الإرسال…':'إرسال'}</button>
         </div>
       </footer>
     </section>
