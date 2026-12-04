@@ -166,47 +166,119 @@ const AppContent: React.FC = () => {
     if (!GOOGLE_EMAIL_OTP_ENFORCED || !stagingBackend) return;
     const client = stagingBackend;
     let mounted = true;
-    let attempt = 0;
+    let generation = 0;
+    let running = false;
+    let queued = false;
+    let signedOut = false;
+    let sessionKey: string | null = null;
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const clearRetry = () => {
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      retryTimer = undefined;
+    };
+    // The JWT claim is used only to scope UI work, not as proof of verification.
+    // Authorization still requires an affirmative server RPC result.
+    const keyFor = (session: { user: { id: string }; access_token: string }) => {
+      try {
+        const payload = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const id = JSON.parse(atob(payload)).session_id;
+        return session.user.id + ':' + (typeof id === 'string' ? id : session.access_token);
+      } catch { return session.user.id + ':' + session.access_token; }
+    };
     const check = async () => {
-      const current = ++attempt;
+      if (!mounted || signedOut) return;
+      if (running) { queued = true; return; }
+      clearRetry();
+      running = true;
+      const current = generation;
       try {
         const result = await withSessionDeadline(async signal => {
           const { data: { session }, error: sessionError } = await client.auth.getSession();
           if (sessionError || !session) throw sessionError ?? new Error('Session unavailable');
-          if (signal.aborted) throw new Error('Session verification timed out');
+          const key = keyFor(session);
+          if (signal.aborted || !mounted || current !== generation) throw new Error('Stale session check');
+          if (sessionKey !== null && sessionKey !== key) {
+            sessionKey = key;
+            setOtpState('checking');
+            setOtpEmail('');
+            setOnboardingState('checking');
+          }
+          sessionKey = key;
           const { data, error } = await client.rpc('otp_session_verified').abortSignal(signal);
           if (error) throw error;
-          return { email: session.user.email ?? '', verified: data === true };
+          if (typeof data !== 'boolean') throw new Error('Invalid verification response');
+          return { email: session.user.email ?? '', verified: data, key };
         });
-        if (!mounted || current !== attempt) return;
+        if (!mounted || signedOut || current !== generation || result.key !== sessionKey) return;
+        failures = 0;
         setOtpEmail(result.email);
         setOtpState(result.verified ? 'verified' : 'pending');
       } catch (error) {
-        if (!mounted || current !== attempt) return;
-        console.error('OTP session check failed:', error);
-        setOtpState('error');
+        if (!mounted || signedOut || current !== generation) return;
+        console.warn('OTP session check temporarily unavailable:', error);
+        failures += 1;
+        // Keep an already verified session mounted during short retry attempts.
+        // A new session and explicit negative results always fail closed.
+        if (failures >= 3) setOtpState('error');
+        retryTimer = setTimeout(() => { retryTimer = undefined; void check(); },
+          failures === 1 ? 1000 : failures === 2 ? 2500 : 30000);
+      } finally {
+        running = false;
+        if (mounted && !signedOut && queued) {
+          queued = false;
+          // Do not let duplicate auth/online events bypass backoff.
+          if (retryTimer === undefined) void check();
+        }
       }
     };
-    void check();
-    // Defer client calls until Supabase releases its auth callback lock.
-    let scheduled: ReturnType<typeof setTimeout> | undefined;
-    const { data: { subscription } } = client.auth.onAuthStateChange((event) => {
-      if (event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
-      if (scheduled !== undefined) clearTimeout(scheduled);
-      if (event === 'SIGNED_OUT') {
-        attempt += 1;
+    const schedule = () => {
+      if (!mounted || signedOut || scheduled !== undefined || retryTimer !== undefined) return;
+      scheduled = setTimeout(() => { scheduled = undefined; void check(); }, 0);
+    };
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session)) {
+        signedOut = true;
+        generation += 1;
+        sessionKey = null;
+        queued = false;
+        failures = 0;
+        clearRetry();
+        if (scheduled !== undefined) { clearTimeout(scheduled); scheduled = undefined; }
         setOtpEmail('');
         setOtpState('checking');
+        setOnboardingState('checking');
         return;
       }
-      scheduled = setTimeout(() => { void check(); }, 0);
+      if (!session || !['INITIAL_SESSION','SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event)) return;
+      signedOut = false;
+      const next = keyFor(session);
+      if (sessionKey !== next) {
+        generation += 1;
+        sessionKey = next;
+        failures = 0;
+        clearRetry();
+        setOtpEmail('');
+        setOtpState('checking');
+        setOnboardingState('checking');
+      }
+      // Auth callback remains synchronous: never call Supabase while its auth lock is held.
+      schedule();
     });
-    window.addEventListener('online', check);
+    const onOnline = () => { clearRetry(); schedule(); };
+    const onVisible = () => { if (!document.hidden) schedule(); };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisible);
+    schedule();
     return () => {
       mounted = false;
+      generation += 1;
+      clearRetry();
       if (scheduled !== undefined) clearTimeout(scheduled);
       subscription.unsubscribe();
-      window.removeEventListener('online', check);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [otpRetry]);
 
@@ -315,26 +387,15 @@ const AppContent: React.FC = () => {
     if (otpState === 'error') return (
       <div dir="rtl" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#001d18] px-6 text-center text-white">
         <p className="text-lg font-bold">تعذر فحص التحقق الأمني</p>
-        <p className="text-sm text-slate-300">تحقق من الاتصال ثم حاول مجدداً.</p>
+        <p className="text-sm text-slate-300">تعذر الوصول إلى خدمة التحقق مؤقتاً. ستتم إعادة المحاولة تلقائياً.</p>
         <button type="button" onClick={() => { setOtpState('checking'); setOtpRetry(value => value + 1); }} className="rounded-xl bg-emerald-600 px-6 py-3 font-bold">إعادة المحاولة</button>
         <button type="button" onClick={() => { void stagingBackend?.auth.signOut(); }} className="rounded-xl border border-emerald-300/40 px-6 py-3 font-bold text-emerald-100">تسجيل الخروج والدخول مجدداً</button>
       </div>
     );
     return <GoogleEmailOtpScreen email={otpEmail}
       onVerified={() => {
-        void (async () => {
-          try {
-            const { data, error } = await withSessionDeadline(async signal => stagingBackend!.rpc('otp_session_verified').abortSignal(signal));
-            if (error || data !== true) {
-              setOtpState('error');
-              return;
-            }
-            setOtpState('verified');
-          } catch (error) {
-            console.error('OTP confirmation check failed:', error);
-            setOtpState('error');
-          }
-        })();
+        setOtpState('checking');
+        setOtpRetry(value => value + 1);
       }}
       onBack={() => { void stagingBackend?.auth.signOut(); }} />;
   }
