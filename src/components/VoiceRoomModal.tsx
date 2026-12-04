@@ -1912,6 +1912,7 @@ export const VoiceRoomModal: React.FC = () => {
 
             {/* 5. CHAT STREAM & WELCOME NOTICES */}
             <div data-room-tap-surface className="relative z-10 min-h-0 px-4 flex-1 flex flex-col justify-end pb-2 overflow-hidden">
+              <RoomGiftCombos key={activeRoom.id} messages={isRoomMinimized ? [] : currentMessages} />
               <div className="w-full flex min-h-0 max-h-full items-end justify-between gap-3">
                 {/* Left side floating badges: 🚀, 🎮, •• */}
                 <div className="flex flex-col items-center gap-2 pb-1 shrink-0">
@@ -2021,7 +2022,6 @@ export const VoiceRoomModal: React.FC = () => {
                   ))}
 
                 </div>
-                <RoomGiftCombos key={activeRoom.id} messages={currentMessages} />
                 {unreadRoomMessages > 0 && (
                   <button
                     type="button"
