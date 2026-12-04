@@ -2144,11 +2144,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveGiftAnimation(confirmedAnimation);
         }
       }
-      if (data.luckyResult?.currency === 'COINS') {
+      if (data.luckyResult?.currency === 'LUCKY_POINTS_NON_REDEEMABLE') {
         const multiplier = Number(data.luckyResult.multiplier);
-        const reward = Number(data.luckyResult.rewardCoins);
-        if (Number.isInteger(multiplier) && multiplier >= 0 && multiplier <= 10 && Number.isSafeInteger(reward) && reward >= 0) {
-          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier, reward } }));
+        const points = Number(data.luckyResult.bonusPoints);
+        const cashback = Number(data.cashbackCoins ?? 0);
+        if (Number.isInteger(multiplier) && multiplier >= 1 && multiplier <= 100 && Number.isSafeInteger(points) && points >= 0 && Number.isSafeInteger(cashback) && cashback >= 0) {
+          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier, points, cashback } }));
         }
       }
       refreshGiftBalances(stagingBackend);
@@ -2217,13 +2218,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       window.dispatchEvent(new CustomEvent('totichat:room-gift-confirmed', { detail: activeRoom.id }));
-      const coinResults = data.results.map((item: { result?: { luckyResult?: { currency?: string; multiplier?: unknown; rewardCoins?: unknown } } }) => item.result?.luckyResult)
-        .filter((item: { currency?: string } | undefined) => item?.currency === 'COINS');
-      if (coinResults.length > 0) {
-        const rewards = coinResults.map((item: { rewardCoins?: unknown }) => Number(item.rewardCoins));
-        const totalReward = rewards.reduce((sum: number, reward: number) => sum + reward, 0);
-        if (rewards.every((reward: number) => Number.isSafeInteger(reward) && reward >= 0) && Number.isSafeInteger(totalReward)) {
-          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier: null, reward: totalReward } }));
+      const luckyResults = data.results
+        .map((item: { result?: { luckyResult?: { currency?: string; bonusPoints?: unknown }; cashbackCoins?: unknown } }) => item.result)
+        .filter((item: { luckyResult?: { currency?: string } } | undefined) => item?.luckyResult?.currency === 'LUCKY_POINTS_NON_REDEEMABLE');
+      if (luckyResults.length > 0) {
+        const points = luckyResults.reduce((sum: number, item: { luckyResult?: { bonusPoints?: unknown } }) => sum + Number(item.luckyResult?.bonusPoints), 0);
+        const cashback = luckyResults.reduce((sum: number, item: { cashbackCoins?: unknown }) => sum + Number(item.cashbackCoins ?? 0), 0);
+        if (Number.isSafeInteger(points) && points >= 0 && Number.isSafeInteger(cashback) && cashback >= 0) {
+          window.dispatchEvent(new CustomEvent('totichat:lucky-gift-result', { detail: { multiplier: null, points, cashback } }));
         }
       }
       refreshGiftBalances(stagingBackend);
