@@ -7,10 +7,11 @@ export function StartupLoading({ onRetry, onSignOut }: {
   onSignOut: () => void;
 }) {
   const [slow, setSlow] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   useEffect(() => {
     const timer = window.setTimeout(() => setSlow(true), 15000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [retryCount]);
   return (
     <main dir="rtl" className="relative isolate flex min-h-screen min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#06281F] px-6 text-white font-['Cairo',sans-serif]"
       style={{backgroundImage:'radial-gradient(ellipse at 50% 42%, #175142 0%, #06281F 53%, #031b15 100%)'}}>
@@ -28,7 +29,7 @@ export function StartupLoading({ onRetry, onSignOut }: {
         </div>
         {slow && <div className="flex flex-col items-center gap-2 text-xs text-[#C5D5CD]">
           <p>استغرق تجهيز الحساب وقتاً أطول من المعتاد.</p>
-          <button type="button" className="rounded-lg border border-[#D4AF37]/50 px-5 py-2 text-[#F1D78C]" onClick={()=>{setSlow(false);onRetry();}}>إعادة المحاولة</button>
+          <button type="button" className="rounded-lg border border-[#D4AF37]/50 px-5 py-2 text-[#F1D78C]" onClick={()=>{setSlow(false);setRetryCount(value=>value+1);onRetry();}}>إعادة المحاولة</button>
           <button type="button" className="px-3 py-2 text-[#C5D5CD]" onClick={onSignOut}>تسجيل الخروج</button>
         </div>}
       </div>
