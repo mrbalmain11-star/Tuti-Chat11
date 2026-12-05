@@ -12,6 +12,7 @@ import { ProfileView } from './views/ProfileView';
 // Modals & Overlays
 import { VoiceRoomModal } from './components/VoiceRoomModal';
 import { GiftStoreModal } from './components/GiftStoreModal';
+import { GlobalRoomGiftRibbons } from './components/RoomGiftChat';
 import { GiftAnimationOverlay } from './components/GiftAnimationOverlay';
 import { GlobalGiftBanner } from './components/GlobalGiftBanner';
 import { UserLevelUpBanner } from './components/UserLevelUpBanner';
@@ -455,6 +456,7 @@ const AppContent: React.FC = () => {
         <NetworkFalconNotice />
         <VoiceRoomModal />
         <GiftStoreModal />
+        <GlobalRoomGiftRibbons />
         <GiftAnimationOverlay />
         <GlobalGiftBanner />
         <UserLevelUpBanner />
