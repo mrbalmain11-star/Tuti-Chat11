@@ -271,7 +271,7 @@ export const GiftStoreModal: React.FC = () => {
           try { localStorage.removeItem(groupRequestStorageKey); } catch { /* browser storage may be unavailable */ }
         }
         groupRequestId.current = null;
-        setClosing(true);
+        // Keep the gift sheet open until the user explicitly closes it.
       }
     } catch (error) {
       console.error('Gift sheet send handler failed:', error);
