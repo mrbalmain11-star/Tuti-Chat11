@@ -1,0 +1,1 @@
+Rebuild after fixing the JSX parse errors in GiftStoreModal.tsx at bcd9530eac494a25726d8b1b992e8533937d0031. Retain all consolidated changes and standard validation/signing.
