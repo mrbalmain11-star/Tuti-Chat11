@@ -79,6 +79,7 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
   const [loaded,setLoaded]=useState(false);
   const [error,setError]=useState('');
   const [page,setPage]=useState(1),[size,setSize]=useState(10),[sort,setSort]=useState('default');
+  const [selectionMode,setSelectionMode]=useState(false);
   const [selected,setSelected]=useState<string[]>([]),[removing,setRemoving]=useState<CatalogGift[]>([]);
   const [auditSearch,setAuditSearch]=useState(''),[auditAction,setAuditAction]=useState('');
   const priceAllowed=isOwner||permissions.includes('gift_prices.manage');
@@ -301,7 +302,7 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
     {error&&<div role="alert">{error} <button className={button} onClick={refresh}>إعادة المحاولة</button></div>}
     {notice&&<p role="status" className="break-words text-[#F4D778]">{notice}</p>}
     <div className="tc-ag-heading"><Gift size={26}/><div><h3>إدارة أسعار الهدايا</h3><p>عرض جميع الهدايا وتعديل الأسعار والتحكم بالنشر</p></div></div>
-    <div className="tc-ag-stats">{stats.map(({key,label,Icon})=><button type="button" data-status={key} aria-pressed={status===key} key={key} onClick={()=>setStatus(key)}>
+    <div className="tc-ag-stats">{[...stats].reverse().map(({key,label,Icon})=><button type="button" data-status={key} aria-pressed={status===key} key={key} onClick={()=>setStatus(key)}>
       <Icon size={19}/><strong><bdi>{loaded?(key==='all'?gifts.length:gifts.filter(g=>stateOf(g)===key).length).toLocaleString('en-US'):'…'}</bdi></strong><small>{label}</small>
     </button>)}</div>
     <div className="tc-ag-toolbar">
@@ -376,7 +377,8 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
     </div>
     <details className="tc-ag-extra"><summary>خيارات إضافية</summary>
       <select aria-label="قسم الهدية" className={field} value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">جميع الأقسام</option>{categories.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
-      <label><input type="checkbox" checked={shown.length>0&&shown.every(g=>selected.includes(g.id))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...shown.map(g=>g.id)])]:selected.filter(id=>!shown.some(g=>g.id===id)))}/> تحديد الصفحة</label>
+      <label><input type="checkbox" checked={selectionMode} onChange={e=>{setSelectionMode(e.target.checked);if(!e.target.checked)setSelected([]);}}/> تفعيل التحديد المتعدد</label>
+      {selectionMode&&<label><input type="checkbox" checked={shown.length>0&&shown.every(g=>selected.includes(g.id))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...shown.map(g=>g.id)])]:selected.filter(id=>!shown.some(g=>g.id===id)))}/> تحديد الصفحة</label>}
     </details>
     {!!selected.length&&<div className="flex flex-wrap gap-1">{[['publish','نشر',can('edit')],['pause','إيقاف',can('edit')],['price','السعر',priceAllowed],['category_id','القسم',can('categories')],['archive','حذف',can('archive')]].map(([k,v,ok])=>ok&&<button key={String(k)} disabled={busy} className={button} onClick={()=>bulk(String(k))}>{String(v)} ({selected.length})</button>)}</div>}
     <div className="tc-ag-scroll" role="region" aria-label="قائمة الهدايا" tabIndex={0}>
@@ -398,7 +400,7 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
               {!g.archived_at&&can('archive')&&<button type="button" data-danger title="حذف" aria-label={'حذف '+g.name} disabled={busy} onClick={()=>setRemoving([g])}><Trash2 size={13}/></button>}
               {g.archived_at&&can('restore')&&<button type="button" title="استعادة" aria-label={'استعادة '+g.name} disabled={busy} onClick={()=>void apply([change(g,{},'restore')])}><RotateCcw size={13}/></button>}
               {g.archived_at&&isOwner&&<button type="button" data-danger title="حذف نهائي" aria-label={'حذف نهائي '+g.name} disabled={busy} onClick={()=>{if(window.confirm('حذف نهائي؟')&&window.prompt('اكتب معرّف الهدية للتأكيد')===g.id)void apply([{...change(g,{},'purge'),confirmation:g.id}]);}}><Trash2 size={13}/></button>}
-              <input type="checkbox" className="tc-ag-row-select" aria-label={'تحديد '+g.name} checked={selected.includes(g.id)} onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(id=>id!==g.id))}/>
+              {selectionMode&&<input type="checkbox" className="tc-ag-row-select" aria-label={'تحديد '+g.name} checked={selected.includes(g.id)} onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(id=>id!==g.id))}/>}
             </div></td>
           </tr>;
         })}{!shown.length&&<tr><td colSpan={7} className="py-6 text-center">{loaded?'لا توجد هدايا مطابقة':'جارٍ تحميل الهدايا...'}</td></tr>}</tbody>
