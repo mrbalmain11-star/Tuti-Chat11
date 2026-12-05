@@ -11,6 +11,8 @@ type MessageRow = {
   body: string;
   created_at: string;
   decoration_bubble_url?: string | null;
+  event_kind?: string;
+  gift_event_id?: string | null;
 };
 
 export async function fetchRealRoomMessages(roomId: string, since?: string): Promise<ChatMessage[]> {
@@ -19,22 +21,30 @@ export async function fetchRealRoomMessages(roomId: string, since?: string): Pro
   if (authError) throw authError;
   if (!auth.user) throw new Error('Not authenticated');
   let query = stagingBackend.from('room_messages')
-    .select('id,sender_id,body,created_at,decoration_bubble_url')
+    .select('id,sender_id,body,created_at,decoration_bubble_url,event_kind,gift_event_id')
     .eq('room_id', roomId);
   if (since) query = query.gte('created_at', since);
-  const giftQuery = stagingBackend.from('gift_events')
+  let giftQuery = stagingBackend.from('gift_events')
     .select('id,sender_id,recipient_id,gift_id,quantity,created_at,chat_presentation')
     .eq('room_id', roomId).not('chat_presentation', 'is', null);
+  if (since) giftQuery = giftQuery.gte('created_at', since);
   const [{ data, error }, giftResult] = await Promise.all([
     query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100),
     giftQuery.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
   ]);
   if (giftResult.error) console.error('Room gift history unavailable:', giftResult.error);
   if (error) throw error;
+  const structuredGiftIds = new Set((giftResult.data ?? []).filter(row => {
+    const p = row.chat_presentation;
+    return p?.giftName && p.senderName && p.receiverName;
+  }).map(row => String(row.id)));
   const seenMessageIds = new Set<string>();
   const rows = ((data ?? []) as MessageRow[]).filter(row => {
     const id = String(row.id);
     if (seenMessageIds.has(id)) return false;
+    // A server gift event already has a structured ribbon. Only retain its
+    // separate comment when it conveys the actual lucky result.
+    if (row.event_kind === 'gift' && row.gift_event_id && structuredGiftIds.has(String(row.gift_event_id)) && !row.body.includes(' | نتيجة الحظ')) return false;
     seenMessageIds.add(id);
     return true;
   });
@@ -62,7 +72,8 @@ export async function fetchRealRoomMessages(roomId: string, since?: string): Pro
     senderName: names.get(row.sender_id)?.display_name ?? '',
     senderAvatar: imageUrl(names.get(row.sender_id)?.avatar_url),
     vipLevel: vipLevels.get(row.sender_id) ?? 0,
-    text: row.body,
+    text: row.event_kind === 'gift' && row.gift_event_id && structuredGiftIds.has(String(row.gift_event_id)) && row.body.includes(' | نتيجة الحظ')
+      ? row.body.slice(row.body.lastIndexOf(' | نتيجة الحظ') + 3) : row.body,
     bubbleAsset: getStorageAsset('', row.decoration_bubble_url ?? null),
     timestamp: row.created_at,
   }));
