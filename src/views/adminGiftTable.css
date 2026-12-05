@@ -65,3 +65,8 @@
 .tc-ag-dialog{position:fixed;inset:0;z-index:90;background:#0009;display:grid;place-items:center;padding:16px}
 .tc-ag-dialog form{width:min(100%,340px);border:1px solid #d4af37;box-shadow:0 8px 32px #0009}
 @media(min-width:600px){.tc-ag-table{font-size:12px}.tc-ag-table th,.tc-ag-name,.tc-ag-price bdi{font-size:12px}.tc-ag-table td{height:60px}.tc-ag-art{height:50px}.tc-ag-actions button{width:30px;height:32px}.tc-ag-kind,.tc-ag-state small{font-size:11px}}
+
+.tc-ag-table col.ag-no{width:5%}.tc-ag-table col.ag-art{width:12%}.tc-ag-table col.ag-name{width:18%}.tc-ag-table col.ag-price{width:22%}.tc-ag-table col.ag-kind{width:10%}.tc-ag-table col.ag-state{width:12%}.tc-ag-table col.ag-actions{width:21%}
+.tc-ag-price bdi{overflow-wrap:anywhere;white-space:normal;min-width:0}
+.tc-ag-actions button{width:19px}
+@media(min-width:600px){.tc-ag-actions button{width:30px}}
