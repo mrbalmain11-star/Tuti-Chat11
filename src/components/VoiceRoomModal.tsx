@@ -1,4 +1,4 @@
-import { RoomGiftCombos, RoomGiftMessage } from './RoomGiftChat';
+import { RoomGiftMessage } from './RoomGiftChat';
 import { RoomPinDialog } from './RoomPinDialog';
 import { LockOpen } from 'lucide-react';
 import { latinDigits } from '../utils/digits';
@@ -1912,7 +1912,6 @@ export const VoiceRoomModal: React.FC = () => {
 
             {/* 5. CHAT STREAM & WELCOME NOTICES */}
             <div data-room-tap-surface className="relative z-10 min-h-0 px-4 flex-1 flex flex-col justify-end pb-2 overflow-hidden">
-              <RoomGiftCombos key={activeRoom.id} messages={isRoomMinimized ? [] : currentMessages} />
               <div className="w-full flex min-h-0 max-h-full items-end justify-between gap-3">
                 {/* Left side floating badges: 🚀, 🎮, •• */}
                 <div className="flex flex-col items-center gap-2 pb-1 shrink-0">
@@ -2000,7 +1999,7 @@ export const VoiceRoomModal: React.FC = () => {
                           )}
                         </div>
                         {msg.giftInfo ? (
-                          <div className="rounded-xl bg-emerald-950/90 px-3 py-1 text-xs text-white"><RoomGiftMessage gift={msg.giftInfo} /></div>
+                          <div className="tc-gift-chat-record"><RoomGiftMessage gift={msg.giftInfo} /></div>
                         ) : msg.bubbleAsset ? (
                           <div className="relative isolate rounded-2xl bg-[#160d33] px-3 py-2 text-xs leading-relaxed text-white">
                             <img src={msg.bubbleAsset} alt="" aria-hidden="true" loading="lazy"
