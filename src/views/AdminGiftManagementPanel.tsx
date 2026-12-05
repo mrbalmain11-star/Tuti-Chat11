@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Gift, Check, Ban, Diamond, Plus, Upload, Download, Search, Pencil, Pause, Play, Trash2, RotateCcw, Coins, ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft } from 'lucide-react';
+import { LuckyGiftArtwork, hasLuckyGiftArtwork } from '../components/LuckyGiftArtwork';
+import './adminGiftTable.css';
 import { cinematicVideoForGift, GiftAssetStage } from '../components/GiftAnimationOverlay';
 import { SvgaGiftPlayer } from '../components/SvgaGiftPlayer';
 import { RoomGiftMessage } from '../components/RoomGiftChat';
@@ -66,6 +69,7 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [priceEdit, setPriceEdit] = useState<{ gift: CatalogGift; value: string } | null>(null);
   const [preview, setPreview] = useState<{ gift: CatalogGift; type: 'chat' | 'fullscreen' | 'audio' } | null>(null);
   const [category, setCategory] = useState<Category>({ id: '', label: '', sort_order: 0 });
   const [paused,setPaused]=useState(false),[muted,setMuted]=useState(false),[replay,setReplay]=useState(0);
@@ -173,7 +177,7 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
       const {data,error}=await stagingBackend.rpc('admin_submit_gift_changes',{p_items:items});
       if(error)throw error;
       if(!data?.ok)throw data;
-      setDraft(null);setSelected([]);setRemoving([]);setNotice('تم الحفظ');
+      setDraft(null);setPriceEdit(null);setSelected([]);setRemoving([]);setNotice('تم الحفظ');
       await load().catch(()=>setError('تم الحفظ وتعذّر تحديث القائمة.'));
     } catch(err) {
       const failure=err as {message:string;code:string};
@@ -265,15 +269,46 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
   });
   const pages=Math.max(1,Math.ceil(visible.length/size)),current=Math.min(page,pages);
   const shown=visible.slice((current-1)*size,current*size);
-  return <section dir="rtl" className="min-w-0 space-y-3 rounded-xl bg-[#06281F] p-2 text-white">
+  const stats = [
+    { key:'all', label:'إجمالي الهدايا', Icon:Gift },
+    { key:'active', label:'منشورة', Icon:Check },
+    { key:'inactive', label:'موقوفة', Icon:Ban },
+    { key:'archived', label:'محذوفة', Icon:Diamond },
+  ];
+  const pageButtons = Array.from({length:Math.min(3,pages)},(_,i)=>Math.max(1,Math.min(current-1,pages-2))+i);
+  function giftFormat(g: CatalogGift) {
+    const ext=format(animationSource(g));
+    return ext==='svga' ? {label:'SVGA',kind:'svga'} :
+      ['mp4','webm'].includes(ext) ? {label:'فيديو',kind:'video'} :
+      ['json','lottie'].includes(ext) ? {label:'Lottie',kind:'svga'} :
+      {label:g.preview_url?(format(g.preview_url)||'صورة').toUpperCase():'ثابتة',kind:'static'};
+  }
+  function editGift(g:CatalogGift) {
+    setCreating(false);setMediaKind('auto');setDraft(g);
+    window.setTimeout(()=>document.getElementById('gift-editor')?.scrollIntoView({block:'start'}),0);
+  }
+  function changePrice(event:FormEvent) {
+    event.preventDefault();
+    if (!priceEdit || !priceAllowed || busy) return;
+    const price=Number(priceEdit.value);
+    if (!/^[0-9]+$/.test(priceEdit.value) || !Number.isSafeInteger(price) || price<1 || price>2147483647) {
+      setNotice('أدخل سعراً صحيحاً بالكونز من 1 إلى 2147483647.');return;
+    }
+    if (price===priceEdit.gift.price) {setPriceEdit(null);return;}
+    void apply([change(priceEdit.gift,{price})]);
+  }
+  return <section dir="rtl" className="tc-admin-gifts min-w-0 space-y-3 text-white">
     {error&&<div role="alert">{error} <button className={button} onClick={refresh}>إعادة المحاولة</button></div>}
     {notice&&<p role="status" className="break-words text-[#F4D778]">{notice}</p>}
-    <div className="grid grid-cols-4 gap-1">{[['all','إجمالي الهدايا'],['active','المنشورة'],['inactive','الموقوفة'],['archived','المحذوفة']].map(([key,label])=><button className="rounded-xl border border-[#D4AF37]/40 bg-[#103D30] py-2" key={key} onClick={()=>setStatus(key)}><strong className="block text-xl text-[#F4D778]">{loaded?(key==='all'?gifts.length:gifts.filter(g=>stateOf(g)===key).length):'…'}</strong><small>{label}</small></button>)}</div>
-    <div className="flex flex-wrap gap-2">
-      {can('add')&&<button className="rounded-lg bg-[#D4AF37] px-3 py-2 font-bold text-[#06281F]" onClick={()=>{setCreating(true);setMediaKind('auto');setDraft({...newGift,id:crypto.randomUUID()});}}>+ إضافة هدية</button>}
-      {canAddCustom && <button type="button" disabled={busy} className="rounded-lg border border-[#D4AF37] bg-[#103D30] px-3 py-2 font-bold text-[#F4D778]" onClick={startCustomGift}>+ إضافة هدية مخصصة</button>}
-      <button className={button} disabled={!loaded} onClick={exportList}>تصدير القائمة</button>
-      {can('add')&&<label className={button}>استيراد متعدد<input type="file" accept=".json" className="sr-only" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void importList(f);e.target.value='';}}/></label>}
+    <div className="tc-ag-heading"><Gift size={26}/><div><h3>إدارة أسعار الهدايا</h3><p>عرض جميع الهدايا وتعديل الأسعار والتحكم بالنشر</p></div></div>
+    <div className="tc-ag-stats">{stats.map(({key,label,Icon})=><button type="button" data-status={key} aria-pressed={status===key} key={key} onClick={()=>setStatus(key)}>
+      <Icon size={19}/><strong><bdi>{loaded?(key==='all'?gifts.length:gifts.filter(g=>stateOf(g)===key).length).toLocaleString('en-US'):'…'}</bdi></strong><small>{label}</small>
+    </button>)}</div>
+    <div className="tc-ag-toolbar">
+      <button type="button" disabled={!loaded||busy} className="tc-ag-outline" onClick={exportList}><Download size={15}/>تصدير القائمة</button>
+      {can('add')&&<label className="tc-ag-outline"><Upload size={15}/>استيراد متعدد<input type="file" accept=".json" className="sr-only" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void importList(f);e.target.value='';}}/></label>}
+      {can('add')&&<button type="button" disabled={busy||!loaded} className="tc-ag-add" onClick={()=>{setCreating(true);setMediaKind('auto');setDraft({...newGift,id:crypto.randomUUID()});setTimeout(()=>document.getElementById('gift-editor')?.scrollIntoView({block:'start'}),0);}}><Plus size={17}/>إضافة هدية</button>}
+      {canAddCustom&&<button type="button" className="tc-ag-outline tc-ag-custom" disabled={busy} onClick={startCustomGift}>+ إضافة هدية مخصصة</button>}
     </div>
     {can('categories') && <details className={card}>
       <summary>إدارة أقسام الهدايا</summary>
@@ -333,33 +368,62 @@ export function AdminGiftManagementPanel({ isOwner, initialCustom = false }: { i
         </div>
       </fieldset>
     </form>}
-    <div className="grid grid-cols-2 gap-2">
-      <input className={`${field} col-span-2`} aria-label="ابحث عن هدية" placeholder="اسم الهدية أو معرّفها" value={query} onChange={event => setQuery(event.target.value)} />
-      <select className={field} aria-label="حالة الهدية" value={status} onChange={event => setStatus(event.target.value)}>
-        {Object.entries(labels).map(([key,v])=><option key={key} value={key}>{v}</option>)}
-      </select>
-      <select aria-label="قسم الهدية" className={field} value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
-        <option value="">جميع الأقسام</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
-      <select aria-label="صيغة الحركة" className={field} value={animation} onChange={event => setAnimation(event.target.value)}>
-        <option value="">جميع الصيغ</option>{['svga','mp4','webm','json','lottie','none'].map(value => <option key={value} value={value}>{value === 'none' ? 'بدون ملف' : value}</option>)}
-      </select>
+    <label className="tc-ag-search"><Search size={17}/><input aria-label="ابحث عن هدية" placeholder="ابحث باسم الهدية أو المعرف (ID)" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <div className="tc-ag-filters">
+      <label>الحالة<select aria-label="حالة الهدية" value={status} onChange={e=>setStatus(e.target.value)}>{Object.entries(labels).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label>
+      <label>النوع<select aria-label="صيغة الحركة" value={animation} onChange={e=>setAnimation(e.target.value)}><option value="">جميع الأنواع</option>{['svga','mp4','webm','json','lottie','none'].map(value=><option key={value} value={value}>{value==='none'?'ثابتة':value}</option>)}</select></label>
+      <label>الترتيب<select aria-label="الترتيب" value={sort} onChange={e=>setSort(e.target.value)}>{Object.entries({default:'حسب الترتيب',high:'الأعلى سعراً',low:'الأقل سعراً',new:'الأحدث',old:'الأقدم',changed:'آخر تعديل'}).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
     </div>
-    <select className={field} value={sort} aria-label="الترتيب" onChange={e=>setSort(e.target.value)}>{Object.entries({default:'حسب الترتيب',high:'الأعلى سعراً',low:'الأقل سعراً',new:'الأحدث',old:'الأقدم',changed:'آخر تعديل'}).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>
-    <label><input type="checkbox" checked={shown.length>0&&shown.every(g=>selected.includes(g.id))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...shown.map(g=>g.id)])]:selected.filter(id=>!shown.some(g=>g.id===id)))}/> تحديد الصفحة</label>
+    <details className="tc-ag-extra"><summary>خيارات إضافية</summary>
+      <select aria-label="قسم الهدية" className={field} value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">جميع الأقسام</option>{categories.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
+      <label><input type="checkbox" checked={shown.length>0&&shown.every(g=>selected.includes(g.id))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...shown.map(g=>g.id)])]:selected.filter(id=>!shown.some(g=>g.id===id)))}/> تحديد الصفحة</label>
+    </details>
     {!!selected.length&&<div className="flex flex-wrap gap-1">{[['publish','نشر',can('edit')],['pause','إيقاف',can('edit')],['price','السعر',priceAllowed],['category_id','القسم',can('categories')],['archive','حذف',can('archive')]].map(([k,v,ok])=>ok&&<button key={String(k)} disabled={busy} className={button} onClick={()=>bulk(String(k))}>{String(v)} ({selected.length})</button>)}</div>}
-    <div className="overflow-hidden rounded-xl border border-[#D4AF37]/40">{shown.map(g=><article key={g.id} className="grid grid-cols-[auto_3rem_minmax(0,1fr)_auto] items-center gap-2 border-b border-[#C5D5CD]/20 bg-[#103D30] p-2">
-      <input type="checkbox" aria-label={'تحديد '+g.name} checked={selected.includes(g.id)} onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(id=>id!==g.id))}/>
-      <button aria-label={'معاينة '+g.name} onClick={()=>setPreview({gift:g,type:animationSource(g)?'fullscreen':g.audio_url?'audio':'chat'})}>{g.preview_url?<img className="size-12 object-contain" src={g.preview_url} alt="" loading="lazy"/>:g.icon}</button>
-      <div className="min-w-0"><strong>{g.name}</strong><bdi className="block break-all text-xs text-[#C5D5CD]">{g.id}</bdi><small>{format(animationSource(g))||'ثابتة'} · {labels[stateOf(g)]}</small></div><bdi className="text-[#F4D778]">{g.price.toLocaleString('en-US')} 🪙</bdi>
-      <div className="col-span-full flex flex-wrap gap-1">
-        {!g.archived_at&&canEdit&&<button className={button} disabled={busy} onClick={()=>{setCreating(false);setMediaKind('auto');setDraft(g);setTimeout(()=>document.getElementById('gift-editor')?.scrollIntoView(),0)}}>تعديل</button>}
-        {!g.archived_at&&can('edit')&&<button className={button} disabled={busy} onClick={()=>void apply([change(g,{is_active:!g.is_active,is_draft:false})])}>{g.is_active?'إيقاف النشر':'نشر'}</button>}
-        {!g.archived_at&&can('archive')&&<button className={button} style={{color:'#EF4444'}} disabled={busy} onClick={()=>setRemoving([g])}>حذف</button>}
-        {g.archived_at&&can('restore')&&<button className={button} disabled={busy} onClick={()=>void apply([change(g,{},'restore')])}>استعادة</button>}
-        {g.archived_at&&isOwner&&<button className={button} disabled={busy} onClick={()=>{if(window.confirm('حذف نهائي؟')&&window.prompt('اكتب معرّف الهدية للتأكيد')===g.id)void apply([{...change(g,{},'purge'),confirmation:g.id}]);}}>حذف نهائي</button>}
-      </div></article>)}</div>
-    <div className="flex items-center justify-between"><select className={button} aria-label="لكل صفحة" value={size} onChange={e=>setSize(Number(e.target.value))}>{[10,20,50].map(n=><option key={n}>{n}</option>)}</select><button className={button} disabled={current===1} onClick={()=>setPage(current-1)}>السابق</button><bdi>{current} / {pages}</bdi><button className={button} disabled={current===pages} onClick={()=>setPage(current+1)}>التالي</button></div>
+    <div className="tc-ag-scroll" role="region" aria-label="قائمة الهدايا" tabIndex={0}>
+      <table className="tc-ag-table">
+        <colgroup><col className="ag-no"/><col className="ag-art"/><col className="ag-name"/><col className="ag-price"/><col className="ag-kind"/><col className="ag-state"/><col className="ag-actions"/></colgroup>
+        <thead><tr><th>#</th><th>صورة</th><th>اسم الهدية</th><th>السعر (عملة)</th><th>النوع</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+        <tbody>{shown.map((g,index)=>{
+          const state=stateOf(g),kind=giftFormat(g);
+          return <tr key={g.id}>
+            <td><bdi>{(current-1)*size+index+1}</bdi></td>
+            <td><button type="button" className="tc-ag-art" aria-label={'معاينة '+g.name} onClick={()=>setPreview({gift:g,type:animationSource(g)?'fullscreen':g.audio_url?'audio':'chat'})}>{g.preview_url?<img src={g.preview_url} alt="" loading="lazy"/>:hasLuckyGiftArtwork(g.id)?<LuckyGiftArtwork giftId={g.id}/>:g.icon||'🎁'}</button></td>
+            <td className="tc-ag-name" title={g.id}>{g.name}</td>
+            <td><button type="button" className="tc-ag-price" disabled={busy||!priceAllowed||!!g.archived_at} aria-label={'تعديل سعر '+g.name} onClick={()=>{setNotice('');setPriceEdit({gift:g,value:String(g.price)});}}><Coins size={12}/><bdi>{g.price.toLocaleString('en-US')}</bdi>{priceAllowed&&!g.archived_at&&<Pencil size={11}/>}</button></td>
+            <td><span className="tc-ag-kind" data-kind={kind.kind}>{kind.label}</span></td>
+            <td><button type="button" className="tc-ag-state" data-state={state} role="switch" aria-checked={state==='active'} disabled={busy||!can('edit')||!!g.archived_at} aria-label={'نشر '+g.name} onClick={()=>void apply([change(g,{is_active:!g.is_active,is_draft:false})])}><span className="tc-ag-toggle"/><small>{labels[state]}</small></button></td>
+            <td><div className="tc-ag-actions">
+              {!g.archived_at&&canEdit&&<button type="button" title="تعديل" aria-label={'تعديل '+g.name} disabled={busy} onClick={()=>editGift(g)}><Pencil size={13}/></button>}
+              {!g.archived_at&&can('edit')&&<button type="button" title={g.is_active?'إيقاف النشر':'نشر'} aria-label={(g.is_active?'إيقاف نشر ':'نشر ')+g.name} disabled={busy} onClick={()=>void apply([change(g,{is_active:!g.is_active,is_draft:false})])}>{g.is_active?<Pause size={13}/>:<Play size={13}/>}</button>}
+              {!g.archived_at&&can('archive')&&<button type="button" data-danger title="حذف" aria-label={'حذف '+g.name} disabled={busy} onClick={()=>setRemoving([g])}><Trash2 size={13}/></button>}
+              {g.archived_at&&can('restore')&&<button type="button" title="استعادة" aria-label={'استعادة '+g.name} disabled={busy} onClick={()=>void apply([change(g,{},'restore')])}><RotateCcw size={13}/></button>}
+              {g.archived_at&&isOwner&&<button type="button" data-danger title="حذف نهائي" aria-label={'حذف نهائي '+g.name} disabled={busy} onClick={()=>{if(window.confirm('حذف نهائي؟')&&window.prompt('اكتب معرّف الهدية للتأكيد')===g.id)void apply([{...change(g,{},'purge'),confirmation:g.id}]);}}><Trash2 size={13}/></button>}
+              <input type="checkbox" className="tc-ag-row-select" aria-label={'تحديد '+g.name} checked={selected.includes(g.id)} onChange={e=>setSelected(e.target.checked?[...selected,g.id]:selected.filter(id=>id!==g.id))}/>
+            </div></td>
+          </tr>;
+        })}{!shown.length&&<tr><td colSpan={7} className="py-6 text-center">{loaded?'لا توجد هدايا مطابقة':'جارٍ تحميل الهدايا...'}</td></tr>}</tbody>
+      </table>
+    </div>
+    <div className="tc-ag-pagination">
+      <small>عرض <bdi>{visible.length?(current-1)*size+1:0} - {Math.min(current*size,visible.length)}</bdi> من <bdi>{visible.length}</bdi></small>
+      <div className="tc-ag-pages" dir="ltr">
+        <button type="button" aria-label="أول صفحة" disabled={current===1} onClick={()=>setPage(1)}><ChevronsLeft size={13}/></button>
+        <button type="button" aria-label="السابق" disabled={current===1} onClick={()=>setPage(current-1)}><ChevronLeft size={13}/></button>
+        {pageButtons.map(n=><button type="button" key={n} aria-current={n===current?'page':undefined} onClick={()=>setPage(n)}>{n}</button>)}
+        <button type="button" aria-label="التالي" disabled={current===pages} onClick={()=>setPage(current+1)}><ChevronRight size={13}/></button>
+        <button type="button" aria-label="آخر صفحة" disabled={current===pages} onClick={()=>setPage(pages)}><ChevronsRight size={13}/></button>
+      </div>
+      <label>لكل صفحة <select aria-label="لكل صفحة" value={size} onChange={e=>setSize(Number(e.target.value))}>{[10,20,50].map(n=><option key={n}>{n}</option>)}</select></label>
+    </div>
+    {priceEdit&&<div className="tc-ag-dialog" role="dialog" aria-modal="true" aria-label="تعديل سعر الهدية">
+      <form className={card} onSubmit={changePrice}>
+        <h3 className="font-bold text-[#F4D778]">تعديل سعر {priceEdit.gift.name}</h3>
+        <p>السعر الحالي: <bdi>{priceEdit.gift.price.toLocaleString('en-US')}</bdi> كونز</p>
+        <label>السعر الجديد بالكونز<input dir="ltr" inputMode="numeric" pattern="[0-9]+" required className={field} value={priceEdit.value} disabled={busy} onChange={e=>setPriceEdit({...priceEdit,value:e.target.value})}/></label>
+        {notice&&<p role="status" className="text-[#F4D778]">{notice}</p>}
+        <div className="flex gap-2"><button type="submit" className="tc-ag-add" disabled={busy}>{busy?'جارٍ الحفظ...':'تأكيد السعر'}</button><button type="button" className={button} disabled={busy} onClick={()=>setPriceEdit(null)}>إلغاء</button></div>
+      </form>
+    </div>}
     {removing.length>0&&<div role="alertdialog" className="fixed inset-0 z-50 grid place-content-center bg-black/70 p-4"><div className={card}><p>هل أنت متأكد من حذف هذه الهدية؟</p><p>{removing.map(g=>g.name).join('، ')}</p><button className={button} disabled={busy} onClick={()=>void apply(removing.map(g=>change(g,{},'archive')))}>تأكيد الحذف</button><button className={button} disabled={busy} onClick={()=>setRemoving([])}>إلغاء</button></div></div>}
     {can('audit') && <details className={card}>
       <summary>سجل تعديلات الهدايا</summary>
