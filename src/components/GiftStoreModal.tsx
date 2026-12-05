@@ -348,7 +348,7 @@ export const GiftStoreModal: React.FC = () => {
               const burst = luckyBurst.current;
               if (burst) { burst.stop = true; burst.outstanding = 1; setLuckyPending(1); }
             }}>إلغاء الطلبات المنتظرة</button></p>}
-        </div>
+        </div>}
         <div className="royal-gift-send">
           {selectedGift?.assetFormat === 'svga' && selectedGift.assetUrl && <button type="button" disabled={sending}
             onClick={() => setPreview({ url: selectedGift.assetUrl!, failed: false })}>معاينة</button>}
