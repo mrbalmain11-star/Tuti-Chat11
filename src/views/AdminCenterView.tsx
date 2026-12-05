@@ -222,8 +222,8 @@ export const AdminCenterView: React.FC<Props> = ({ onClose }) => {
                   <span className="text-xs sm:text-sm font-bold text-center leading-snug break-words max-w-full">{label}</span>
                 </button>)}
               </div></> : <>
-                <button type="button" onClick={() => setAdminPage(null)} className="rounded-xl bg-white border border-amber-200 px-4 py-2 text-amber-800 font-bold">رجوع للأقسام</button>
-                <h2 className="font-black text-xl">{visibleTiles.find(t => t.id === adminPage)?.label}</h2>
+                <button type="button" onClick={() => setAdminPage(null)} className="rounded-full border border-[#D4AF37] px-3 py-1.5 text-[#F4D778] font-bold">رجوع للأقسام</button>
+                {!['giftManagement','giftPrices','customGiftAdd'].includes(adminPage) && <h2 className="font-black text-xl">{visibleTiles.find(t => t.id === adminPage)?.label}</h2>}
                 {((adminPage === 'stats' && dashboardErrors.counts) ||
                   (['users', 'agencies', 'rooms'].includes(adminPage) && dashboardErrors.recent)) && (
                   <div role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">
